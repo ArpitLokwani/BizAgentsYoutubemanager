@@ -1,0 +1,905 @@
+
+import os
+import json
+import secrets
+from pathlib import Path
+from contextlib import asynccontextmanager
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from backend.agent import create_short
+
+from services.youtube_service import (
+    get_authorization_url,
+    exchange_code_for_credentials,
+    get_connected_channel,
+    is_youtube_connected,
+    disconnect_youtube,
+    upload_video,
+)
+
+from services.scheduler_service import (
+    start_scheduler,
+    get_jobs,
+    create_scheduled_job,
+    delete_job,
+)
+
+# ============================================================
+# CONFIG
+# ============================================================
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(BASE_DIR / ".env")
+
+FRONTEND_DIR = BASE_DIR / "frontend"
+CONTENT_DIR = BASE_DIR / "content"
+OUTPUT_DIR = CONTENT_DIR / "output"
+TEMP_DIR = BASE_DIR / "temp"
+
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
+ALLOWED_DURATIONS = {10, 15, 25}
+
+
+# ============================================================
+# DURATION VALIDATION
+# ============================================================
+
+def validate_duration(duration: int):
+
+    if duration not in ALLOWED_DURATIONS:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Duration must be 10, 15 or 25 seconds.",
+        )
+
+    return duration
+
+# ============================================================
+# FASTAPI LIFESPAN
+# ============================================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+
+    print("================================================")
+    print("BIZAGENTS YOUTUBE CREATOR STARTING")
+    print("================================================")
+
+    try:
+
+        start_scheduler()
+
+        print("Scheduler started successfully.")
+
+    except Exception as e:
+
+        print("Scheduler failed to start:")
+        print(repr(e))
+
+    print("================================================")
+
+    yield
+
+    print("================================================")
+    print("BIZAGENTS YOUTUBE CREATOR SHUTTING DOWN")
+    print("================================================")
+
+
+# ============================================================
+# FASTAPI
+# ============================================================
+
+app = FastAPI(
+    title="BizAgents YouTube Creator",
+    description="AI-powered YouTube Shorts Creator",
+    version="1.1.0",
+    lifespan=lifespan,
+)
+
+
+# ============================================================
+# CORS
+# ============================================================
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ============================================================
+# MODELS
+# ============================================================
+
+class CreateShortRequest(BaseModel):
+
+    topic: str
+    language: str = "English"
+    duration: int = Field(default=15)
+
+
+class YouTubeUploadRequest(BaseModel):
+
+    video_url: str
+    title: str
+    description: str = ""
+    privacy_status: str = "public"
+    tags: list[str] = Field(default_factory=list)
+
+
+class ScheduleShortRequest(BaseModel):
+
+    topic: str
+    language: str = "English"
+    duration: int = Field(default=15)
+    schedule_type: str = "once"
+    scheduled_at: str
+
+
+class CreateAutomationRequest(BaseModel):
+
+    topic: str
+    language: str = "English"
+    duration: int = Field(default=15)
+    schedule_type: str = "daily"
+    scheduled_at: str
+
+
+# ============================================================
+# HEALTH
+# ============================================================
+
+@app.get("/api/health")
+def health():
+
+    return {
+        "status": "ok",
+        "service": "BizAgents YouTube Creator",
+        "supported_durations": sorted(ALLOWED_DURATIONS),
+    }
+
+
+# ============================================================
+# CREATE SHORT
+# ============================================================
+
+@app.post("/api/create-short")
+def create_youtube_short(request: CreateShortRequest):
+
+    validate_duration(request.duration)
+
+    if not request.topic.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Topic is required.",
+        )
+
+    try:
+
+        result = create_short(
+            topic=request.topic.strip(),
+            language=request.language,
+            duration=request.duration,
+        )
+
+        if not isinstance(result, dict):
+
+            raise ValueError(
+                "Video generation returned an invalid response."
+            )
+
+        metadata = (
+            result.get("youtube_metadata")
+            or result.get("metadata")
+            or {}
+        )
+
+        if not isinstance(metadata, dict):
+            metadata = {}
+
+        result["title"] = (
+            result.get("title")
+            or result.get("youtube_title")
+            or metadata.get("title")
+            or ""
+        )
+
+        result["description"] = (
+            result.get("description")
+            or result.get("youtube_description")
+            or metadata.get("description")
+            or ""
+        )
+
+        result["hashtags"] = (
+            result.get("hashtags")
+            or metadata.get("hashtags")
+            or []
+        )
+
+        result["tags"] = (
+            result.get("tags")
+            or metadata.get("tags")
+            or []
+        )
+
+        result["duration"] = request.duration
+
+        return result
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+
+        print("================================================")
+        print("SHORT GENERATION FAILED")
+        print("================================================")
+
+        print(f"Exception type: {type(e).__name__}")
+        print(f"Exception     : {repr(e)}")
+
+        print("================================================")
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# YOUTUBE STATUS
+# ============================================================
+
+@app.get("/api/youtube/status")
+def youtube_status():
+
+    print("GET /api/youtube/status")
+
+    try:
+
+        connected = is_youtube_connected()
+
+        if not connected:
+
+            return {
+                "connected": False,
+                "channel": None,
+            }
+
+        channel = get_connected_channel()
+
+        return {
+            "connected": True,
+            "channel": channel,
+        }
+
+    except Exception as e:
+
+        print("YouTube status check failed:")
+        print(repr(e))
+
+        return {
+            "connected": False,
+            "channel": None,
+        }
+
+
+# ============================================================
+# YOUTUBE CONNECT
+# ============================================================
+
+@app.get("/api/youtube/connect")
+def youtube_connect():
+
+    print("================================================")
+    print("YOUTUBE CONNECT")
+    print("================================================")
+
+    try:
+
+        state = secrets.token_urlsafe(32)
+
+        oauth_data = get_authorization_url(
+            state=state
+        )
+
+        state_file = TEMP_DIR / "youtube_oauth_state.json"
+
+        state_file.write_text(
+            json.dumps(
+                {
+                    "state": oauth_data["state"],
+                    "code_verifier": oauth_data["code_verifier"],
+                }
+            )
+        )
+
+        print(f"OAuth state saved to: {state_file}")
+
+        print(
+            "Code verifier saved: "
+            f"{bool(oauth_data['code_verifier'])}"
+        )
+
+        return {
+            "authorization_url": oauth_data["authorization_url"]
+        }
+
+    except Exception as e:
+
+        print("================================================")
+        print("YOUTUBE CONNECT FAILED")
+        print("================================================")
+
+        print(f"Exception type: {type(e).__name__}")
+        print(f"Exception     : {repr(e)}")
+
+        print("================================================")
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# YOUTUBE CALLBACK
+# ============================================================
+
+@app.get("/api/youtube/callback")
+def youtube_callback(
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+):
+
+    print("================================================")
+    print("YOUTUBE OAUTH CALLBACK")
+    print("================================================")
+
+    print(f"Code received : {bool(code)}")
+    print(f"State received: {bool(state)}")
+    print(f"Google error  : {error}")
+
+    if error:
+
+        return RedirectResponse(
+            url=f"/?youtube_error={error}"
+        )
+
+    if not code:
+
+        return RedirectResponse(
+            url="/?youtube_error=missing_code"
+        )
+
+    if not state:
+
+        return RedirectResponse(
+            url="/?youtube_error=invalid_state"
+        )
+
+    state_file = TEMP_DIR / "youtube_oauth_state.json"
+
+    if not state_file.exists():
+
+        return RedirectResponse(
+            url="/?youtube_error=invalid_state"
+        )
+
+    try:
+
+        oauth_data = json.loads(
+            state_file.read_text()
+        )
+
+    except Exception as e:
+
+        print("Failed to read OAuth state file.")
+        print(repr(e))
+
+        return RedirectResponse(
+            url="/?youtube_error=invalid_state"
+        )
+
+    saved_state = oauth_data.get("state")
+    code_verifier = oauth_data.get("code_verifier")
+
+    try:
+        state_file.unlink()
+    except Exception:
+        pass
+
+    if not saved_state:
+
+        return RedirectResponse(
+            url="/?youtube_error=invalid_state"
+        )
+
+    if not secrets.compare_digest(saved_state, state):
+
+        return RedirectResponse(
+            url="/?youtube_error=invalid_state"
+        )
+
+    if not code_verifier:
+
+        return RedirectResponse(
+            url="/?youtube_error=authorization_failed"
+        )
+
+    try:
+
+        credentials = exchange_code_for_credentials(
+            code=code,
+            state=state,
+            code_verifier=code_verifier,
+        )
+
+        channel = get_connected_channel(
+            credentials=credentials
+        )
+
+        if not channel:
+
+            return RedirectResponse(
+                url="/?youtube_error=channel_not_found"
+            )
+
+        print("YouTube channel connected successfully.")
+        print(f"Channel: {channel.get('title')}")
+
+        return RedirectResponse(
+            url="/?youtube_connected=true"
+        )
+
+    except Exception as e:
+
+        print("================================================")
+        print("YOUTUBE AUTHORIZATION FAILED")
+        print("================================================")
+
+        print(f"Exception type: {type(e).__name__}")
+        print(f"Exception     : {repr(e)}")
+
+        print("================================================")
+
+        return RedirectResponse(
+            url="/?youtube_error=authorization_failed"
+        )
+
+
+# ============================================================
+# YOUTUBE DISCONNECT
+# ============================================================
+
+@app.post("/api/youtube/disconnect")
+def youtube_disconnect():
+
+    print("Disconnecting YouTube...")
+
+    try:
+
+        disconnect_youtube()
+
+        return {
+            "success": True,
+            "message": "YouTube disconnected.",
+        }
+
+    except Exception as e:
+
+        print("YouTube disconnect failed:")
+        print(repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# YOUTUBE UPLOAD
+# ============================================================
+
+@app.post("/api/youtube/upload")
+def youtube_upload(request: YouTubeUploadRequest):
+
+    print("================================================")
+    print("YOUTUBE UPLOAD")
+    print("================================================")
+
+    if not is_youtube_connected():
+
+        raise HTTPException(
+            status_code=401,
+            detail="YouTube is not connected.",
+        )
+
+    video_url = request.video_url
+
+    if not video_url.startswith("/content/"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid video URL.",
+        )
+
+    relative_path = video_url.replace(
+        "/content/",
+        "",
+        1,
+    )
+
+    video_path = CONTENT_DIR / relative_path
+
+    try:
+
+        video_path.resolve().relative_to(
+            CONTENT_DIR.resolve()
+        )
+
+    except ValueError:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid video path.",
+        )
+
+    if not video_path.exists():
+
+        raise HTTPException(
+            status_code=404,
+            detail="Video file not found.",
+        )
+
+    if video_path.suffix.lower() != ".mp4":
+
+        raise HTTPException(
+            status_code=400,
+            detail="Only MP4 videos are supported.",
+        )
+
+    allowed_privacy = {
+        "private",
+        "unlisted",
+        "public",
+    }
+
+    if request.privacy_status not in allowed_privacy:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid privacy status.",
+        )
+
+    try:
+
+        result = upload_video(
+            video_path=str(video_path),
+            title=request.title,
+            description=request.description,
+            privacy_status=request.privacy_status,
+            tags=request.tags,
+        )
+
+        return {
+            "success": True,
+            **result,
+        }
+
+    except Exception as e:
+
+        print("================================================")
+        print("YOUTUBE UPLOAD FAILED")
+        print("================================================")
+
+        print(f"Exception type: {type(e).__name__}")
+        print(f"Exception     : {repr(e)}")
+
+        print("================================================")
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER - GET JOBS
+# ============================================================
+
+@app.get("/api/scheduler/jobs")
+def scheduler_jobs():
+
+    try:
+
+        jobs = get_jobs()
+
+        return {
+            "success": True,
+            "jobs": jobs,
+        }
+
+    except Exception as e:
+
+        print("================================================")
+        print("GET SCHEDULER JOBS FAILED")
+        print("================================================")
+
+        print(repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER - CREATE JOB
+# ============================================================
+
+@app.post("/api/scheduler/jobs")
+def scheduler_create(request: ScheduleShortRequest):
+
+    if not request.topic.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Topic is required.",
+        )
+
+    validate_duration(request.duration)
+
+    if request.schedule_type != "once":
+
+        raise HTTPException(
+            status_code=400,
+            detail="Schedule type must be once.",
+        )
+
+    if not request.scheduled_at.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Scheduled date and time are required.",
+        )
+
+    try:
+
+        job = create_scheduled_job(
+            topic=request.topic.strip(),
+            language=request.language,
+            duration=request.duration,
+            schedule_type=request.schedule_type,
+            scheduled_at=request.scheduled_at,
+        )
+
+        print(f"Scheduled job created: {job.get('id')}")
+
+        return {
+            "success": True,
+            "job": job,
+        }
+
+    except Exception as e:
+
+        print("================================================")
+        print("CREATE SCHEDULED SHORT FAILED")
+        print("================================================")
+
+        print(f"Exception type: {type(e).__name__}")
+        print(f"Exception     : {repr(e)}")
+
+        print("================================================")
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER - DELETE JOB
+# ============================================================
+
+@app.delete("/api/scheduler/jobs/{job_id}")
+def scheduler_delete(job_id: str):
+
+    print(f"Deleting scheduled job: {job_id}")
+
+    try:
+
+        deleted = delete_job(job_id)
+
+        if not deleted:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Scheduled job not found.",
+            )
+
+        return {
+            "success": True,
+            "message": "Scheduled job deleted.",
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+
+        print("================================================")
+        print("DELETE SCHEDULED JOB FAILED")
+        print("================================================")
+
+        print(repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER AUTOMATIONS - GET
+# ============================================================
+
+@app.get("/api/scheduler/automations")
+def list_automations():
+
+    try:
+
+        return {
+            "success": True,
+            "automations": get_jobs(),
+        }
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER AUTOMATIONS - CREATE
+# ============================================================
+
+@app.post("/api/scheduler/automations")
+def create_automation(request: CreateAutomationRequest):
+
+    if not request.topic.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Topic is required.",
+        )
+
+    validate_duration(request.duration)
+
+    if request.schedule_type not in (
+        "once",
+        "daily",
+        "weekly",
+    ):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Schedule type must be once, daily, or weekly.",
+        )
+
+    if not request.scheduled_at.strip():
+
+        raise HTTPException(
+            status_code=400,
+            detail="Scheduled date and time are required.",
+        )
+
+    if not is_youtube_connected():
+
+        raise HTTPException(
+            status_code=401,
+            detail="Connect your YouTube account before creating an automation.",
+        )
+
+    try:
+
+        job = create_scheduled_job(
+            topic=request.topic.strip(),
+            language=request.language,
+            duration=request.duration,
+            schedule_type=request.schedule_type,
+            scheduled_at=request.scheduled_at,
+        )
+
+        return {
+            "success": True,
+            "message": "Automation created successfully.",
+            "automation": job,
+        }
+
+    except Exception as e:
+
+        print("AUTOMATION CREATION FAILED:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# SCHEDULER AUTOMATIONS - DELETE
+# ============================================================
+
+@app.delete("/api/scheduler/automations/{automation_id}")
+def remove_automation(automation_id: str):
+
+    try:
+
+        deleted = delete_job(automation_id)
+
+        if not deleted:
+
+            raise HTTPException(
+                status_code=404,
+                detail="Automation not found.",
+            )
+
+        return {
+            "success": True,
+            "message": "Automation deleted.",
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+# ============================================================
+# CONTENT FILES
+# ============================================================
+
+app.mount(
+    "/content",
+    StaticFiles(
+        directory=str(CONTENT_DIR)
+    ),
+    name="content",
+)
+
+# ============================================================
+# FRONTEND
+# ============================================================
+
+app.mount(
+    "/",
+    StaticFiles(
+        directory=str(FRONTEND_DIR),
+        html=True,
+    ),
+    name="frontend",
+)

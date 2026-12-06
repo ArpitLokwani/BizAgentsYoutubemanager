@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>BizAgents | YouTube Creator</title>
+
+    <link rel="stylesheet" href="/style.css?v=pricing-3">
+</head>
+
+<body>
+
+    <div class="app-layout">
+
+        <!-- SIDEBAR -->
+        <aside class="sidebar">
+
+            <div class="brand">
+                <div class="brand-logo">B</div>
+                <div>
+                    <h2>BizAgents</h2>
+                    <span>AI Creator Studio</span>
+                </div>
+            </div>
+
+            <div class="nav-label">WORKSPACE</div>
+
+            <nav class="navigation">
+
+                <button class="nav-item active" data-page="dashboard">
+                    <span class="nav-icon">▦</span>
+                    Dashboard
+                </button>
+
+                <button class="nav-item" data-page="create">
+                    <span class="nav-icon">＋</span>
+                    Create Short
+                </button>
+
+                <button class="nav-item" data-page="scheduler">
+                    <span class="nav-icon">◷</span>
+                    Scheduler
+                    <span class="nav-tag">NEW</span>
+                </button>
+
+                <button class="nav-item" data-page="channels">
+                    <span class="nav-icon">▶</span>
+                    YouTube Channels
+                </button>
+
+            </nav>
+
+            <div class="sidebar-divider"></div>
+
+            <div class="nav-label">ACCOUNT</div>
+
+            <nav class="navigation">
+
+                <button class="nav-item" data-page="pricing">
+                    <span class="nav-icon">₹</span>
+                    Pricing
+                </button>
+
+            </nav>
+
+            <div class="sidebar-account">
+
+                <div class="account-avatar">YT</div>
+
+                <div class="account-details">
+                    <strong id="sidebarChannelName">No channel connected</strong>
+                    <span id="sidebarChannelStatus">Connect YouTube</span>
+                </div>
+
+                <span class="status-dot" id="sidebarStatusDot"></span>
+
+            </div>
+
+            <button class="sidebar-connect" id="sidebarConnectButton">
+                + Connect YouTube
+            </button>
+
+            <div class="sidebar-footer">
+
+                <div class="footer-mark">✦</div>
+
+                <div>
+                    <strong>Powered by AI</strong>
+                    <span>BizAgents Creator</span>
+                </div>
+
+            </div>
+
+        </aside>
+
+
+        <!-- MAIN CONTENT -->
+        <main class="main-content">
+
+            <!-- TOPBAR -->
+            <header class="topbar">
+
+                <div>
+
+                    <div class="breadcrumb">
+                        BizAgents / <span id="breadcrumbPage">Dashboard</span>
+                    </div>
+
+                    <h1 id="pageTitle">Dashboard</h1>
+
+                    <p id="pageSubtitle">
+                        Your AI-powered YouTube publishing workspace.
+                    </p>
+
+                </div>
+
+                <div class="topbar-right">
+
+                    <div class="connection-pill" id="topConnectionStatus">
+                        <span class="status-dot"></span>
+                        <span>Checking YouTube...</span>
+                    </div>
+
+                    <button class="avatar-button" id="topAvatar">A</button>
+
+                </div>
+
+            </header>
+
+
+            <!-- ================================================= -->
+            <!-- DASHBOARD PAGE -->
+            <!-- ================================================= -->
+
+            <section class="page active" id="page-dashboard">
+
+                <div class="welcome-card">
+
+                    <div>
+
+                        <span class="eyebrow">AI YOUTUBE AUTOMATION</span>
+
+                        <h2>Create once. Publish automatically.</h2>
+
+                        <p>
+                            Generate engaging Shorts and let BizAgents
+                            publish them to YouTube on schedule.
+                        </p>
+
+                        <button class="primary-button" data-go="scheduler">
+                            Create Automation <span>→</span>
+                        </button>
+
+                    </div>
+
+                    <div class="welcome-art">
+                        <div class="art-circle">▶</div>
+                        <div class="art-spark spark-one">✦</div>
+                        <div class="art-spark spark-two">✧</div>
+                    </div>
+
+                </div>
+
+
+                <!-- STATISTICS -->
+
+                <div class="stats-grid">
+
+                    <div class="stat-card">
+
+                        <div class="stat-top">
+                            <span>Active Automations</span>
+                            <span class="stat-icon orange">◷</span>
+                        </div>
+
+                        <h2 id="statActive">0</h2>
+
+                        <span class="stat-description">Currently running</span>
+
+                    </div>
+
+
+                    <div class="stat-card">
+
+                        <div class="stat-top">
+                            <span>Videos Published</span>
+                            <span class="stat-icon green">▶</span>
+                        </div>
+
+                        <h2 id="statPublished">0</h2>
+
+                        <span class="stat-description">Published by BizAgents</span>
+
+                    </div>
+
+
+                    <div class="stat-card">
+
+                        <div class="stat-top">
+                            <span>Connected Channels</span>
+                            <span class="stat-icon purple">◎</span>
+                        </div>
+
+                        <h2 id="statChannels">0</h2>
+
+                        <span class="stat-description">YouTube channels</span>
+
+                    </div>
+
+
+                    <div class="stat-card">
+
+                        <div class="stat-top">
+                            <span>Upcoming Videos</span>
+                            <span class="stat-icon blue">▣</span>
+                        </div>
+
+                        <h2 id="statUpcoming">0</h2>
+
+                        <span class="stat-description">Scheduled for publishing</span>
+
+                    </div>
+
+                </div>
+
+
+                <!-- QUICK ACTIONS -->
+
+                <div class="section-heading">
+
+                    <div>
+                        <h2>Quick actions</h2>
+                        <p>Choose what you want to do next.</p>
+                    </div>
+
+                </div>
+
+
+                <div class="quick-actions">
+
+                    <button class="quick-card" data-go="create">
+
+                        <div class="quick-icon orange-bg">＋</div>
+
+                        <strong>Create a Short</strong>
+
+                        <span>Generate a video using AI</span>
+
+                        <span class="quick-arrow">→</span>
+
+                    </button>
+
+
+                    <button class="quick-card" data-go="scheduler">
+
+                        <div class="quick-icon purple-bg">◷</div>
+
+                        <strong>Automate Publishing</strong>
+
+                        <span>Schedule daily YouTube videos</span>
+
+                        <span class="quick-arrow">→</span>
+
+                    </button>
+
+
+                    <button class="quick-card" data-go="channels">
+
+                        <div class="quick-icon red-bg">▶</div>
+
+                        <strong>Manage Channels</strong>
+
+                        <span>Connect and switch accounts</span>
+
+                        <span class="quick-arrow">→</span>
+
+                    </button>
+
+                </div>
+
+
+                <!-- RECENT AUTOMATIONS -->
+
+                <div class="section-heading">
+
+                    <div>
+                        <h2>Recent automations</h2>
+                        <p>Your latest scheduled publishing tasks.</p>
+                    </div>
+
+                    <button class="text-button" data-go="scheduler">
+                        View all →
+                    </button>
+
+                </div>
+
+
+                <div class="panel">
+
+                    <div id="dashboardRecentJobs" class="empty-state">
+
+                        <div class="empty-icon">◷</div>
+
+                        <strong>No automations yet</strong>
+
+                        <span>Create your first automation to get started.</span>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- ================================================= -->
+            <!-- CREATE SHORT PAGE -->
+            <!-- ================================================= -->
+
+            <section class="page" id="page-create">
+
+                <div class="content-grid">
+
+                    <div class="panel create-panel">
+
+                        <div class="panel-heading">
+
+                            <div>
+                                <h2>Create a YouTube Short</h2>
+                                <p>Let AI create your next video.</p>
+                            </div>
+
+                            <span class="ai-badge">✦ AI POWERED</span>
+
+                        </div>
+
+
+                        <form id="shortForm">
+
+                            <label for="topic">Video topic</label>
+
+                            <textarea id="topic" rows="3" placeholder="Example: 5 interesting facts about ancient India"
+                                required></textarea>
+
+
+                            <div class="form-row">
+
+                                <div>
+
+                                    <label for="language">Language</label>
+
+                                    <select id="language">
+                                        <option value="Hindi">Hindi</option>
+                                        <option value="English">English</option>
+                                        <option value="Kannada">Kannada</option>
+                                        <option value="Tamil">Tamil</option>
+                                        <option value="Telugu">Telugu</option>
+                                    </select>
+
+                                </div>
+
+
+                                <div>
+
+                                    <label for="duration">Duration</label>
+
+                                    <select id="duration" name="duration">
+                                        <option value="10">10 Seconds</option>
+                                        <option value="15" selected>15 Seconds</option>
+                                        <option value="25">25 Seconds</option>
+                                    </select>
+
+                                </div>
+
+                            </div>
+
+
+                            <!-- NARRATION VOICE -->
+
+                            <div class="form-divider"></div>
+
+                            <h3 class="form-section-title">Narration Voice</h3>
+
+                            <p class="form-description">
+                                Choose how you want your video to sound.
+                            </p>
+
+                            <label for="voiceGender">AI Voice Style</label>
+
+                            <select id="voiceGender" name="voice_preset">
+
+                                <option value="female_soft" selected>
+                                    Female - Soft &amp; Emotional
+                                </option>
+
+                                <option value="female_natural">
+                                    Female - Natural &amp; Friendly
+                                </option>
+
+                                <option value="male_deep">
+                                    Male - Deep &amp; Calm
+                                </option>
+
+                                <option value="male_natural">
+                                    Male - Natural &amp; Friendly
+                                </option>
+
+                            </select>
+
+                            <small class="voice-description">
+                                Your selected voice will narrate the complete video.
+                            </small>
+
+
+                            <button class="primary-button full-button" id="generateButton" type="submit">
+
+                                <span id="generateIcon">✦</span>
+                                <span id="generateText">Generate Video</span>
+
+                            </button>
+
+                        </form>
+
+
+                        <!-- GENERATION PROGRESS -->
+
+                        <div class="progress-card hidden" id="progressCard">
+
+                            <div class="progress-heading">
+                                <strong>Creating your video...</strong>
+                                <span id="progressPercent">0%</span>
+                            </div>
+
+                            <div class="progress-track">
+                                <div class="progress-fill" id="progressFill"></div>
+                            </div>
+
+                            <p id="progressMessage">Preparing your script...</p>
+
+                        </div>
+
+
+                        <!-- ERROR -->
+
+                        <div class="error-card hidden" id="errorCard">
+
+                            <strong>Something went wrong</strong>
+
+                            <p id="errorMessage"></p>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- TIPS -->
+
+                    <div class="panel tips-panel">
+
+                        <div class="tips-icon">✦</div>
+
+                        <h3>AI Creator Tips</h3>
+
+                        <p>
+                            Choose a specific topic to help AI generate
+                            more engaging videos.
+                        </p>
+
+                        <ul>
+                            <li>Use interesting questions.</li>
+                            <li>Keep topics focused.</li>
+                            <li>Choose the language of your audience.</li>
+                            <li>Select a narration voice that matches your content.</li>
+                            <li>Preview your video before publishing.</li>
+                        </ul>
+
+                    </div>
+
+                </div>
+
+
+                <!-- GENERATED VIDEO RESULT -->
+
+                <div class="panel result-panel hidden" id="resultCard">
+
+                    <div class="panel-heading">
+
+                        <div>
+                            <h2>Your video is ready</h2>
+                            <p>Review your generated Short.</p>
+                        </div>
+
+                        <span class="success-badge">✓ Generated</span>
+
+                    </div>
+
+
+                    <div class="video-result-grid">
+
+                        <div>
+
+                            <video id="videoPreview" controls playsinline></video>
+
+                            <a id="downloadVideo" class="secondary-button download-link" href="#" download>
+                                ↓ Download Video
+                            </a>
+
+                        </div>
+
+
+                        <div class="video-details">
+
+                            <h3>Video details</h3>
+
+                            <div id="scriptPreview" class="script-preview"></div>
+
+                            <button class="primary-button full-button" id="approveButton">
+                                Continue to Publishing →
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- YOUTUBE PUBLISHING -->
+
+                    <div class="publish-panel hidden" id="publishCard">
+
+                        <div class="panel-heading">
+
+                            <div>
+                                <h3>Publish to YouTube</h3>
+                                <p>Upload your generated video to your connected channel.</p>
+                            </div>
+
+                        </div>
+
+
+                        <div class="selected-channel" id="publishChannel">
+
+                            <div class="channel-avatar">▶</div>
+
+                            <div>
+                                <strong id="publishChannelName">YouTube channel</strong>
+                                <span id="publishChannelHandle">Connected channel</span>
+                            </div>
+
+                        </div>
+
+
+                        <div class="metadata-heading">
+
+                            <strong>AI-generated YouTube metadata</strong>
+
+                            <span>
+                                Edit the title and description before publishing.
+                            </span>
+
+                        </div>
+
+
+                        <label for="youtubeTitle">Video title</label>
+
+                        <input id="youtubeTitle" type="text" placeholder="AI-generated title will appear here" required>
+
+
+                        <label for="youtubeDescription">Description</label>
+
+                        <textarea id="youtubeDescription" rows="5"
+                            placeholder="AI-generated description will appear here"></textarea>
+
+
+                        <label for="youtubePrivacy">Visibility</label>
+
+                        <select id="youtubePrivacy">
+                            <option value="public" selected>Public</option>
+                            <option value="unlisted">Unlisted</option>
+                            <option value="private">Private</option>
+                        </select>
+
+
+                        <label for="youtubeTags">Tags (comma separated)</label>
+
+                        <input id="youtubeTags" type="text" placeholder="Shorts, facts, history">
+
+
+                        <button class="primary-button full-button" id="publishYoutubeButton">
+                            ▶ Publish to YouTube
+                        </button>
+
+
+                        <div id="publishResult" class="publish-result hidden"></div>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- ================================================= -->
+            <!-- SCHEDULER PAGE -->
+            <!-- ================================================= -->
+
+            <section class="page" id="page-scheduler">
+
+                <div class="scheduler-banner">
+
+                    <div>
+
+                        <span class="eyebrow">YOUR AI YOUTUBE EMPLOYEE</span>
+
+                        <h2>Automate your content publishing</h2>
+
+                        <p>
+                            Set your content strategy once. BizAgents generates
+                            and publishes your videos automatically.
+                        </p>
+
+                    </div>
+
+                    <div class="scheduler-banner-icon">◷</div>
+
+                </div>
+
+
+                <div class="scheduler-layout">
+
+                    <!-- AUTOMATION FORM -->
+
+                    <div class="panel automation-form-panel">
+
+                        <div class="panel-heading">
+
+                            <div>
+                                <h2>Create automation</h2>
+                                <p>Configure your automatic video publishing.</p>
+                            </div>
+
+                            <span class="ai-badge">✦ AUTOMATION</span>
+
+                        </div>
+
+
+                        <form id="automationForm">
+
+                            <label for="automationName">Automation name</label>
+
+                            <input id="automationName" type="text" placeholder="Example: Daily History Shorts" required>
+
+
+                            <label for="automationTopic">What videos should AI create?</label>
+
+                            <textarea id="automationTopic" rows="3"
+                                placeholder="Example: Create interesting facts about Indian history. Each video should cover a different fact."
+                                required></textarea>
+
+
+                            <div class="form-row">
+
+                                <div>
+
+                                    <label for="automationLanguage">Language</label>
+
+                                    <select id="automationLanguage">
+                                        <option value="Hindi">Hindi</option>
+                                        <option value="English">English</option>
+                                        <option value="Kannada">Kannada</option>
+                                        <option value="Tamil">Tamil</option>
+                                        <option value="Telugu">Telugu</option>
+                                    </select>
+
+                                </div>
+
+
+                                <div>
+
+                                    <label for="automationVoice">Narration Voice</label>
+
+                                    <select id="automationVoice" name="voice_preset">
+
+                                        <option value="female_soft" selected>
+                                            Female - Soft &amp; Emotional
+                                        </option>
+
+                                        <option value="female_natural">
+                                            Female - Natural &amp; Friendly
+                                        </option>
+
+                                        <option value="male_deep">
+                                            Male - Deep &amp; Calm
+                                        </option>
+
+                                        <option value="male_natural">
+                                            Male - Natural &amp; Friendly
+                                        </option>
+
+                                    </select>
+
+                                </div>
+
+
+                                <div>
+
+                                    <label for="automationDuration">Video duration</label>
+
+                                    <select id="automationDuration">
+                                        <option value="10">10 seconds</option>
+                                        <option value="15" selected>15 seconds</option>
+                                        <option value="25">25 seconds</option>
+                                    </select>
+
+                                </div>
+
+                            </div>
+
+
+                            <small class="voice-description">
+                                All videos generated by this automation will use this voice.
+                            </small>
+
+
+                            <div class="form-divider"></div>
+
+                            <h3 class="form-section-title">Publishing schedule</h3>
+
+
+                            <label for="scheduleFrequency">Frequency</label>
+
+                            <select id="scheduleFrequency">
+                                <option value="daily">Every day</option>
+                                <option value="weekly">Every week</option>
+                                <option value="once">One time only</option>
+                            </select>
+
+
+                            <div id="weeklyDayGroup" class="hidden">
+
+                                <label for="weeklyDay">Publish day</label>
+
+                                <select id="weeklyDay">
+                                    <option value="0">Sunday</option>
+                                    <option value="1">Monday</option>
+                                    <option value="2">Tuesday</option>
+                                    <option value="3">Wednesday</option>
+                                    <option value="4">Thursday</option>
+                                    <option value="5">Friday</option>
+                                    <option value="6">Saturday</option>
+                                </select>
+
+                            </div>
+
+
+                            <div class="form-row">
+
+                                <div>
+
+                                    <label for="scheduleDate">Start date</label>
+
+                                    <input id="scheduleDate" type="date" required>
+
+                                </div>
+
+
+                                <div>
+
+                                    <label for="scheduleTime">Publish time</label>
+
+                                    <input id="scheduleTime" type="time" value="20:00" required>
+
+                                </div>
+
+                            </div>
+
+
+                            <div class="form-divider"></div>
+
+                            <h3 class="form-section-title">YouTube destination</h3>
+
+
+                            <label for="automationChannel">Publish to channel</label>
+
+                            <select id="automationChannel" required>
+                                <option value="">Connect a YouTube channel first</option>
+                            </select>
+
+
+                            <div class="public-notice">
+
+                                <span>🌐</span>
+
+                                <div>
+
+                                    <strong>Public publishing enabled</strong>
+
+                                    <p>
+                                        All videos created by this automation
+                                        will be uploaded as Public.
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+
+                            <button class="primary-button full-button" id="createAutomationButton" type="submit">
+                                ✦ Create Automation
+                            </button>
+
+                        </form>
+
+                    </div>
+
+
+                    <!-- AUTOMATION INFORMATION -->
+
+                    <div class="automation-side">
+
+                        <div class="panel automation-info">
+
+                            <div class="info-icon">✦</div>
+
+                            <h3>How automation works</h3>
+
+
+                            <div class="workflow-step">
+
+                                <span>1</span>
+
+                                <div>
+                                    <strong>AI creates your script</strong>
+                                    <p>Generates a fresh video script based on your topic.</p>
+                                </div>
+
+                            </div>
+
+
+                            <div class="workflow-step">
+
+                                <span>2</span>
+
+                                <div>
+                                    <strong>Video gets generated</strong>
+                                    <p>Creates narration, visuals and a vertical video.</p>
+                                </div>
+
+                            </div>
+
+
+                            <div class="workflow-step">
+
+                                <span>3</span>
+
+                                <div>
+                                    <strong>Published automatically</strong>
+                                    <p>Uploads the video publicly to your selected channel.</p>
+                                </div>
+
+                            </div>
+
+                        </div>
+
+
+                        <div class="panel automation-note">
+
+                            <strong>Before you start</strong>
+
+                            <p>
+                                Keep your YouTube account connected.
+                                Your computer/server must remain running
+                                for scheduled jobs to execute.
+                            </p>
+
+                            <button class="text-button" data-go="channels">
+                                Manage YouTube channels →
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- AUTOMATION LIST -->
+
+                <div class="section-heading automation-list-heading">
+
+                    <div>
+                        <h2>Your automations</h2>
+                        <p>Manage your recurring YouTube publishing tasks.</p>
+                    </div>
+
+                    <button class="secondary-button" id="refreshAutomations">
+                        ↻ Refresh
+                    </button>
+
+                </div>
+
+
+                <div id="automationList" class="automation-list">
+
+                    <div class="panel empty-state">
+
+                        <div class="empty-icon">◷</div>
+
+                        <strong>No automations created</strong>
+
+                        <span>Your scheduled automations will appear here.</span>
+
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- ================================================= -->
+            <!-- YOUTUBE CHANNELS PAGE -->
+            <!-- ================================================= -->
+
+            <section class="page" id="page-channels">
+
+                <div class="channels-banner">
+
+                    <div>
+
+                        <span class="eyebrow">ACCOUNT MANAGEMENT</span>
+
+                        <h2>Your YouTube channels</h2>
+
+                        <p>
+                            Connect accounts, select your publishing channel
+                            and manage your destinations.
+                        </p>
+
+                    </div>
+
+                    <button class="primary-button" id="addYoutubeAccountButton">
+                        + Add YouTube Account
+                    </button>
+
+                </div>
+
+
+                <div class="account-summary panel">
+
+                    <div class="account-summary-icon">▶</div>
+
+                    <div>
+
+                        <strong id="connectedAccountsCount">
+                            0 connected accounts
+                        </strong>
+
+                        <p>Google accounts connected to BizAgents.</p>
+
+                    </div>
+
+                    <span class="success-badge" id="accountConnectionBadge">
+                        Not connected
+                    </span>
+
+                </div>
+
+
+                <div class="section-heading">
+
+                    <div>
+                        <h2>Available channels</h2>
+                        <p>Select the channel where your automations should publish.</p>
+                    </div>
+
+                    <button class="text-button" id="refreshChannelsButton">
+                        ↻ Refresh
+                    </button>
+
+                </div>
+
+
+                <div id="channelsList" class="channels-grid">
+
+                    <div class="panel empty-state">
+
+                        <div class="empty-icon">▶</div>
+
+                        <strong>No YouTube channels connected</strong>
+
+                        <span>Connect your Google account to get started.</span>
+
+                        <button class="primary-button" id="emptyConnectButton">
+                            Connect YouTube
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <div class="channel-help panel">
+
+                    <strong>How channel switching works</strong>
+
+                    <p>
+                        A Google account may have more than one YouTube channel.
+                        Choose the channel you want BizAgents to use as the
+                        active publishing destination. You can also connect
+                        another Google account.
+                    </p>
+
+                </div>
+
+            </section>
+
+
+            <!-- ================================================= -->
+            <!-- PRICING PAGE -->
+            <!-- ================================================= -->
+
+            <section class="page" id="page-pricing">
+
+                <div class="pricing-header">
+                    <span class="pricing-eyebrow">SIMPLE & TRANSPARENT PRICING</span>
+                    <h1>Choose Your Growth Plan</h1>
+                    <p>
+                        Create, automate and grow your YouTube channels with
+                        the power of AI. Choose a plan that fits your goals.
+                    </p>
+                </div>
+
+                <div class="pricing-grid">
+
+                    <!-- STARTER PLAN -->
+                    <div class="pricing-card">
+
+                        <div class="pricing-plan-name">STARTER</div>
+
+                        <h2>For Individual Creators</h2>
+
+                        <div class="pricing-price">
+                            ₹499 <span>/ month</span>
+                        </div>
+
+                        <p class="pricing-description">
+                            Everything you need to start creating YouTube Shorts with AI.
+                        </p>
+
+                        <div class="pricing-limit">
+                            <strong>30</strong>
+                            <span>Shorts per month</span>
+                        </div>
+
+                        <div class="pricing-channel">
+                            <strong>1</strong>
+                            <span>YouTube channel support</span>
+                        </div>
+
+                        <div class="pricing-divider"></div>
+
+                        <ul class="pricing-features">
+                            <li>✓ AI-powered video generation</li>
+                            <li>✓ YouTube channel connection</li>
+                            <li>✓ AI voice narration</li>
+                            <li>✓ Soft background music</li>
+                            <li>✓ Automated video creation</li>
+                            <li>✓ Automated scheduling</li>
+                        </ul>
+
+                        <button class="pricing-button" data-go="create">
+                            Get Started
+                        </button>
+
+                    </div>
+
+
+                    <!-- PROFESSIONAL PLAN -->
+                    <div class="pricing-card pricing-featured">
+
+                        <div class="pricing-popular">MOST POPULAR</div>
+
+                        <div class="pricing-plan-name">PROFESSIONAL</div>
+
+                        <h2>For Growing Creators</h2>
+
+                        <div class="pricing-price">
+                            ₹1,499 <span>/ month</span>
+                        </div>
+
+                        <p class="pricing-description">
+                            Scale your content creation and manage multiple YouTube channels.
+                        </p>
+
+                        <div class="pricing-limit">
+                            <strong>60</strong>
+                            <span>Shorts per month</span>
+                        </div>
+
+                        <div class="pricing-channel">
+                            <strong>5</strong>
+                            <span>YouTube channel support</span>
+                        </div>
+
+                        <div class="pricing-divider"></div>
+
+                        <ul class="pricing-features">
+                            <li>✓ AI-powered video generation</li>
+                            <li>✓ Connect up to 5 YouTube channels</li>
+                            <li>✓ AI voice narration</li>
+                            <li>✓ Soft background music</li>
+                            <li>✓ Automated video creation</li>
+                            <li>✓ Automated scheduling</li>
+                            <li>✓ Manage multiple channels</li>
+                        </ul>
+
+                        <button class="pricing-button pricing-button-primary" data-go="create">
+                            Choose Professional
+                        </button>
+
+                    </div>
+
+
+                    <!-- LIFETIME PLAN -->
+                    <div class="pricing-card">
+
+                        <div class="pricing-plan-name">LIFETIME OWNERSHIP</div>
+
+                        <h2>Own Your Software</h2>
+
+                        <div class="pricing-price">
+                            ₹4,999 <span>one-time</span>
+                        </div>
+
+                        <p class="pricing-description">
+                            Purchase the complete software and run it on your own machine.
+                        </p>
+
+                        <div class="pricing-limit lifetime-highlight">
+                            <strong>100%</strong>
+                            <span>Software ownership</span>
+                        </div>
+
+                        <div class="pricing-channel">
+                            <strong>Free</strong>
+                            <span>Initial setup on your machine</span>
+                        </div>
+
+                        <div class="pricing-divider"></div>
+
+                        <ul class="pricing-features">
+                            <li>✓ Complete BizAgents Creator software</li>
+                            <li>✓ Free initial setup on your machine</li>
+                            <li>✓ AI-powered video generation</li>
+                            <li>✓ YouTube channel connection</li>
+                            <li>✓ Automated video scheduling</li>
+                            <li>✓ Access to available platform updates</li>
+                            <li>✓ No recurring BizAgents software subscription</li>
+                        </ul>
+
+                        <button class="pricing-button" data-go="scheduler">
+                            Get Lifetime Access
+                        </button>
+
+                    </div>
+
+                </div>
+
+                <div class="pricing-note">
+                    <strong>Important information:</strong>
+                    Monthly plans include the stated video and channel limits.
+                    Third-party API charges, AI usage costs and other external
+                    service fees may apply separately. Lifetime ownership includes
+                    the software and initial setup; ongoing external service costs
+                    are not included. Update availability is subject to the
+                    platform's update policy.
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+
+    <!-- TOAST -->
+
+    <div class="toast" id="toast"></div>
+
+
+    <!-- JAVASCRIPT -->
+
+    <script src="/app.js?v=pricing-3"></script>
+
+</body>
+
+</html>
