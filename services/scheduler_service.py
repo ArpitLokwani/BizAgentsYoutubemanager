@@ -2,8 +2,9 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone as dt_timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from backend.agent import create_short
 
@@ -73,6 +74,12 @@ def init_database():
 
             scheduled_at TEXT NOT NULL,
 
+            schedule_timezone TEXT NOT NULL DEFAULT 'UTC',
+
+            weekly_day INTEGER,
+
+            voice_preset TEXT NOT NULL DEFAULT 'female_soft',
+
             status TEXT NOT NULL DEFAULT 'SCHEDULED',
 
             video_url TEXT,
@@ -89,6 +96,23 @@ def init_database():
         )
         """
     )
+
+    existing_columns = {
+        row[1]
+        for row in cursor.execute("PRAGMA table_info(scheduled_jobs)")
+    }
+
+    migrations = {
+        "schedule_timezone": "TEXT NOT NULL DEFAULT 'UTC'",
+        "weekly_day": "INTEGER",
+        "voice_preset": "TEXT NOT NULL DEFAULT 'female_soft'",
+    }
+
+    for column, definition in migrations.items():
+        if column not in existing_columns:
+            cursor.execute(
+                f"ALTER TABLE scheduled_jobs ADD COLUMN {column} {definition}"
+            )
 
     connection.commit()
     connection.close()
@@ -108,6 +132,9 @@ def create_scheduled_job(
     duration: int,
     schedule_type: str,
     scheduled_at: str,
+    schedule_timezone: str = "UTC",
+    weekly_day: int | None = None,
+    voice_preset: str = "female_soft",
 ):
 
     init_database()
@@ -131,6 +158,9 @@ def create_scheduled_job(
             duration,
             schedule_type,
             scheduled_at,
+            schedule_timezone,
+            weekly_day,
+            voice_preset,
             status,
             video_url,
             youtube_video_id,
@@ -139,7 +169,7 @@ def create_scheduled_job(
             created_at,
             updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             job_id,
@@ -148,6 +178,9 @@ def create_scheduled_job(
             duration,
             schedule_type,
             scheduled_at,
+            schedule_timezone,
+            weekly_day,
+            voice_preset,
             "SCHEDULED",
             None,
             None,
@@ -357,6 +390,7 @@ def process_job(job_id: str):
             topic=job["topic"],
             language=job["language"],
             duration=job["duration"],
+            voice_preset=job.get("voice_preset") or "female_soft",
         )
 
         video_url = result.get(
@@ -491,13 +525,11 @@ def process_job(job_id: str):
         # SUCCESS
         # ----------------------------------------------------
 
-        update_job(
-            job_id,
-            status="PUBLISHED",
-            video_url=video_url,
-            youtube_video_id=youtube_video_id,
-            youtube_url=youtube_url,
-            error=None,
+        _mark_job_published(
+            job,
+            video_url,
+            youtube_video_id,
+            youtube_url,
         )
 
         print("================================================")
@@ -524,16 +556,104 @@ def process_job(job_id: str):
         )
         print("================================================")
 
-        update_job(
-            job_id,
-            status="FAILED",
-            error=error_message,
-        )
+        _mark_job_failed(job, error_message)
 
 
 # ============================================================
 # FIND DUE JOBS
 # ============================================================
+
+def _job_zone(schedule_timezone: str | None):
+    try:
+        return ZoneInfo(schedule_timezone or "UTC")
+    except (ZoneInfoNotFoundError, ValueError):
+        return dt_timezone.utc
+
+
+def _scheduled_time_utc(job: dict) -> datetime:
+    scheduled_at = datetime.fromisoformat(
+        str(job["scheduled_at"]).replace("Z", "+00:00")
+    )
+
+    if scheduled_at.tzinfo is None:
+        scheduled_at = scheduled_at.replace(
+            tzinfo=_job_zone(job.get("schedule_timezone"))
+        )
+
+    return scheduled_at.astimezone(dt_timezone.utc)
+
+
+def _next_recurrence_utc(job: dict) -> str:
+    zone = _job_zone(job.get("schedule_timezone"))
+    scheduled = _scheduled_time_utc(job).astimezone(zone)
+    schedule_type = job.get("schedule_type")
+    now_local = datetime.now(dt_timezone.utc).astimezone(zone)
+    next_date = scheduled.date()
+
+    while True:
+        if schedule_type == "daily":
+            next_date += timedelta(days=1)
+        elif schedule_type == "weekly":
+            weekly_day = job.get("weekly_day")
+            target_day = (
+                (scheduled.weekday() + 1) % 7
+                if weekly_day is None
+                else int(weekly_day)
+            )
+            current_day = (next_date.weekday() + 1) % 7
+            days_ahead = (target_day - current_day) % 7
+            next_date += timedelta(days=days_ahead or 7)
+        else:
+            raise ValueError(f"Unsupported recurring schedule: {schedule_type}")
+
+        next_local = datetime.combine(
+            next_date,
+            scheduled.timetz().replace(tzinfo=None),
+        ).replace(tzinfo=zone)
+
+        if next_local > now_local:
+            return next_local.astimezone(dt_timezone.utc).isoformat(
+                timespec="seconds"
+            )
+
+
+def _mark_job_published(
+    job: dict,
+    video_url: str,
+    youtube_video_id: str | None,
+    youtube_url: str | None,
+):
+    fields = {
+        "video_url": video_url,
+        "youtube_video_id": youtube_video_id,
+        "youtube_url": youtube_url,
+        "error": None,
+    }
+
+    if job.get("schedule_type") in ("daily", "weekly"):
+        fields["status"] = "SCHEDULED"
+        fields["scheduled_at"] = _next_recurrence_utc(job)
+    else:
+        fields["status"] = "PUBLISHED"
+
+    update_job(job["id"], **fields)
+
+
+def _mark_job_failed(job: dict, error_message: str):
+    if job.get("schedule_type") in ("daily", "weekly"):
+        update_job(
+            job["id"],
+            status="SCHEDULED",
+            scheduled_at=_next_recurrence_utc(job),
+            error=error_message,
+        )
+    else:
+        update_job(
+            job["id"],
+            status="FAILED",
+            error=error_message,
+        )
+
 
 def get_due_jobs():
 
@@ -543,29 +663,34 @@ def get_due_jobs():
 
     cursor = connection.cursor()
 
-    now = datetime.now().isoformat(
-        timespec="seconds"
-    )
-
     cursor.execute(
         """
         SELECT *
         FROM scheduled_jobs
         WHERE status = 'SCHEDULED'
-        AND scheduled_at <= ?
         ORDER BY scheduled_at ASC
-        """,
-        (now,),
+        """
     )
 
     rows = cursor.fetchall()
 
     connection.close()
 
-    return [
-        dict(row)
-        for row in rows
-    ]
+    now = datetime.now(dt_timezone.utc)
+    due_jobs = []
+
+    for row in rows:
+        job = dict(row)
+        try:
+            if _scheduled_time_utc(job) <= now:
+                due_jobs.append(job)
+        except (TypeError, ValueError):
+            print(
+                f"[Scheduler] Invalid scheduled_at for job {job.get('id')}: "
+                f"{job.get('scheduled_at')}"
+            )
+
+    return due_jobs
 
 
 # ============================================================
@@ -606,6 +731,7 @@ def scheduler_loop():
                     UPDATE scheduled_jobs
                     SET
                         status = 'GENERATING',
+                        error = NULL,
                         updated_at = ?
                     WHERE
                         id = ?
@@ -703,6 +829,7 @@ def process_claimed_job(job_id: str):
             topic=job["topic"],
             language=job["language"],
             duration=job["duration"],
+            voice_preset=job.get("voice_preset") or "female_soft",
         )
 
         video_url = result.get(
@@ -818,13 +945,11 @@ def process_claimed_job(job_id: str):
         # SUCCESS
         # ----------------------------------------------------
 
-        update_job(
-            job_id,
-            status="PUBLISHED",
-            video_url=video_url,
-            youtube_video_id=youtube_video_id,
-            youtube_url=youtube_url,
-            error=None,
+        _mark_job_published(
+            job,
+            video_url,
+            youtube_video_id,
+            youtube_url,
         )
 
         print("================================================")
@@ -851,11 +976,7 @@ def process_claimed_job(job_id: str):
         )
         print("================================================")
 
-        update_job(
-            job_id,
-            status="FAILED",
-            error=error_message,
-        )
+        _mark_job_failed(job, error_message)
 
 
 # ============================================================

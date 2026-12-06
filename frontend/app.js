@@ -968,8 +968,10 @@ if ($("automationForm")) {
             voice_preset: selectedVoice,
             voice_gender: getVoiceGender("automationVoice"),
 
-            frequency,
-            scheduled_at: localDateTime,
+            schedule_type: frequency,
+            scheduled_at: new Date(localDateTime).toISOString(),
+            schedule_timezone:
+                Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
             publish_time: time,
             start_date: date,
 
@@ -1117,6 +1119,10 @@ function renderAutomations() {
                             <strong>${escapeHtml(formatDate(job.next_run || job.scheduled_at))}</strong>
                         </div>
 
+                        ${job.error ? `
+                            <div class="automation-error-message">${escapeHtml(job.error)}</div>
+                        ` : ""}
+
                         ${job.last_video_url ? `
                             <a class="video-open-link" href="${escapeHtml(apiUrl(job.last_video_url))}" target="_blank" rel="noopener">
                                 View last published video →
@@ -1129,6 +1135,7 @@ function renderAutomations() {
 
                 <div class="automation-actions">
 
+                    ${["SCHEDULED", "PAUSED"].includes(status) ? `
                     <button
                         class="secondary-button pause-automation"
                         data-id="${escapeHtml(job.id)}"
@@ -1136,6 +1143,7 @@ function renderAutomations() {
                     >
                         ${paused ? "Resume" : "Pause"}
                     </button>
+                    ` : ""}
 
                     <button
                         class="delete-button delete-automation"

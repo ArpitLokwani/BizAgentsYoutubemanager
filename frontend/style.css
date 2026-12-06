@@ -1208,6 +1208,13 @@ textarea:focus {
     color: #555;
 }
 
+.automation-error-message {
+    color: var(--red);
+    font-size: 11px;
+    margin-top: 8px;
+    overflow-wrap: anywhere;
+}
+
 .automation-status {
     padding: 5px 8px;
     border-radius: 20px;

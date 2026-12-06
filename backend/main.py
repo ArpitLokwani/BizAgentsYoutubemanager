@@ -5,6 +5,7 @@ import re
 import secrets
 from pathlib import Path
 from contextlib import asynccontextmanager
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
@@ -27,6 +28,8 @@ from services.youtube_service import (
 from services.scheduler_service import (
     start_scheduler,
     get_jobs,
+    get_job,
+    update_job,
     create_scheduled_job,
     delete_job,
 )
@@ -157,7 +160,11 @@ class CreateAutomationRequest(BaseModel):
     language: str = "English"
     duration: int = Field(default=15)
     schedule_type: str = "daily"
+    frequency: str | None = None
     scheduled_at: str
+    schedule_timezone: str = "UTC"
+    weekly_day: int | None = None
+    voice_preset: str = "female_soft"
 
 
 # ============================================================
@@ -792,9 +799,16 @@ def list_automations():
 
     try:
 
+        automations = get_jobs()
+
+        for job in automations:
+            job["last_video_url"] = (
+                job.get("youtube_url") or job.get("video_url")
+            )
+
         return {
             "success": True,
-            "automations": get_jobs(),
+            "automations": automations,
         }
 
     except Exception as e:
@@ -812,6 +826,8 @@ def list_automations():
 @app.post("/api/scheduler/automations")
 def create_automation(request: CreateAutomationRequest):
 
+    schedule_type = request.frequency or request.schedule_type
+
     if not request.topic.strip():
 
         raise HTTPException(
@@ -821,7 +837,7 @@ def create_automation(request: CreateAutomationRequest):
 
     validate_duration(request.duration)
 
-    if request.schedule_type not in (
+    if schedule_type not in (
         "once",
         "daily",
         "weekly",
@@ -830,6 +846,20 @@ def create_automation(request: CreateAutomationRequest):
         raise HTTPException(
             status_code=400,
             detail="Schedule type must be once, daily, or weekly.",
+        )
+
+    if request.weekly_day is not None and request.weekly_day not in range(7):
+        raise HTTPException(
+            status_code=400,
+            detail="Weekly day must be between 0 and 6.",
+        )
+
+    try:
+        ZoneInfo(request.schedule_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(
+            status_code=400,
+            detail="Schedule timezone is invalid.",
         )
 
     if not request.scheduled_at.strip():
@@ -852,8 +882,11 @@ def create_automation(request: CreateAutomationRequest):
             topic=request.topic.strip(),
             language=request.language,
             duration=request.duration,
-            schedule_type=request.schedule_type,
+            schedule_type=schedule_type,
             scheduled_at=request.scheduled_at,
+            schedule_timezone=request.schedule_timezone,
+            weekly_day=request.weekly_day,
+            voice_preset=request.voice_preset,
         )
 
         return {
@@ -870,6 +903,38 @@ def create_automation(request: CreateAutomationRequest):
             status_code=500,
             detail=str(e),
         )
+
+
+@app.post("/api/scheduler/automations/{automation_id}/pause")
+def pause_automation(automation_id: str):
+
+    job = get_job(automation_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Automation not found.")
+    if job["status"] != "SCHEDULED":
+        raise HTTPException(
+            status_code=409,
+            detail="Only scheduled automations can be paused.",
+        )
+
+    update_job(automation_id, status="PAUSED")
+    return {"success": True, "status": "PAUSED"}
+
+
+@app.post("/api/scheduler/automations/{automation_id}/resume")
+def resume_automation(automation_id: str):
+
+    job = get_job(automation_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Automation not found.")
+    if job["status"] != "PAUSED":
+        raise HTTPException(
+            status_code=409,
+            detail="Only paused automations can be resumed.",
+        )
+
+    update_job(automation_id, status="SCHEDULED")
+    return {"success": True, "status": "SCHEDULED"}
 
 
 # ============================================================
