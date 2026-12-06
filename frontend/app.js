@@ -1,6 +1,10 @@
 
 const API_BASE = "https://bizagentsyoutubemanager-production.up.railway.app";
 
+function apiUrl(path) {
+    return new URL(path, API_BASE).toString();
+}
+
 let currentShort = null;
 let currentChannel = null;
 let channels = [];
@@ -708,10 +712,14 @@ function showGeneratedVideo(result) {
 
     $("resultCard").classList.remove("hidden");
 
-    $("videoPreview").src = result.video_url;
+    const videoUrl = apiUrl(result.video_url);
+
+    $("videoPreview").src = videoUrl;
     $("videoPreview").load();
 
-    $("downloadVideo").href = result.video_url;
+    $("downloadVideo").href = result.job_id
+        ? apiUrl(`/api/download/${encodeURIComponent(result.job_id)}`)
+        : videoUrl;
 
     $("scriptPreview").textContent =
         result.script || "No script preview available.";
@@ -1110,7 +1118,7 @@ function renderAutomations() {
                         </div>
 
                         ${job.last_video_url ? `
-                            <a class="video-open-link" href="${escapeHtml(job.last_video_url)}" target="_blank" rel="noopener">
+                            <a class="video-open-link" href="${escapeHtml(apiUrl(job.last_video_url))}" target="_blank" rel="noopener">
                                 View last published video →
                             </a>
                         ` : ""}

@@ -1,6 +1,7 @@
 
 import os
 import json
+import re
 import secrets
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -8,7 +9,7 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -626,6 +627,24 @@ def youtube_upload(request: YouTubeUploadRequest):
             status_code=500,
             detail=str(e),
         )
+
+
+@app.get("/api/download/{job_id}")
+def download_generated_video(job_id: str):
+
+    if not re.fullmatch(r"[0-9a-f]{8}", job_id):
+        raise HTTPException(status_code=404, detail="Video not found.")
+
+    video_path = OUTPUT_DIR / f"{job_id}.mp4"
+
+    if not video_path.is_file():
+        raise HTTPException(status_code=404, detail="Video not found.")
+
+    return FileResponse(
+        path=video_path,
+        media_type="video/mp4",
+        filename=f"{job_id}.mp4",
+    )
 
 
 # ============================================================
