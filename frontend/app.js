@@ -1,5 +1,5 @@
 
-const API_BASE = window.location.origin;
+const API_BASE = "https://bizagentsyoutubemanager-production.up.railway.app";
 
 let currentShort = null;
 let currentChannel = null;
