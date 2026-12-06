@@ -29,6 +29,7 @@ from services.scheduler_service import (
     create_scheduled_job,
     delete_job,
 )
+from services.ffmpeg_utils import get_ffmpeg_executable
 
 # ============================================================
 # CONFIG
@@ -165,10 +166,17 @@ class CreateAutomationRequest(BaseModel):
 @app.get("/api/health")
 def health():
 
+    try:
+        get_ffmpeg_executable()
+        ffmpeg_available = True
+    except RuntimeError:
+        ffmpeg_available = False
+
     return {
         "status": "ok",
         "service": "BizAgents YouTube Creator",
         "supported_durations": sorted(ALLOWED_DURATIONS),
+        "ffmpeg_available": ffmpeg_available,
     }
 
 
