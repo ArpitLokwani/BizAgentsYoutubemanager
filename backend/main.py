@@ -3,6 +3,7 @@ import os
 import json
 import re
 import secrets
+from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from contextlib import asynccontextmanager
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -934,6 +935,27 @@ def resume_automation(automation_id: str):
         )
 
     update_job(automation_id, status="SCHEDULED")
+    return {"success": True, "status": "SCHEDULED"}
+
+
+@app.post("/api/scheduler/automations/{automation_id}/retry")
+def retry_automation(automation_id: str):
+
+    job = get_job(automation_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Automation not found.")
+    if job["status"] not in ("FAILED", "SCHEDULED") or not job.get("error"):
+        raise HTTPException(
+            status_code=409,
+            detail="Only failed automations can be retried.",
+        )
+
+    update_job(
+        automation_id,
+        status="SCHEDULED",
+        scheduled_at=datetime.now(dt_timezone.utc).isoformat(timespec="seconds"),
+        error=None,
+    )
     return {"success": True, "status": "SCHEDULED"}
 
 

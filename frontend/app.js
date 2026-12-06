@@ -1135,6 +1135,15 @@ function renderAutomations() {
 
                 <div class="automation-actions">
 
+                    ${job.error ? `
+                    <button
+                        class="secondary-button retry-automation"
+                        data-id="${escapeHtml(job.id)}"
+                    >
+                        Retry now
+                    </button>
+                    ` : ""}
+
                     ${["SCHEDULED", "PAUSED"].includes(status) ? `
                     <button
                         class="secondary-button pause-automation"
@@ -1172,6 +1181,12 @@ function renderAutomations() {
             deleteAutomation(button.dataset.id);
         });
     });
+
+    document.querySelectorAll(".retry-automation").forEach(button => {
+        button.addEventListener("click", () => {
+            retryAutomation(button.dataset.id);
+        });
+    });
 }
 
 
@@ -1196,6 +1211,21 @@ async function updateAutomationStatus(id, action) {
 
         await loadAutomations();
 
+    } catch (error) {
+        showToast(error.message, "error");
+    }
+}
+
+
+async function retryAutomation(id) {
+    try {
+        await apiRequest(
+            `/api/scheduler/automations/${encodeURIComponent(id)}/retry`,
+            { method: "POST" }
+        );
+
+        showToast("Retry queued; the scheduler will start shortly.");
+        await loadAutomations();
     } catch (error) {
         showToast(error.message, "error");
     }

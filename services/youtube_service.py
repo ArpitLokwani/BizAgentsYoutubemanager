@@ -443,6 +443,7 @@ def upload_video(
     media = MediaFileUpload(
         video_path,
         mimetype="video/mp4",
+        chunksize=8 * 1024 * 1024,
         resumable=True,
     )
 
@@ -454,7 +455,7 @@ def upload_video(
         media_body=media,
     )
 
-    response = request.execute()
+    response = request.execute(num_retries=5)
 
     video_id = response.get("id")
 
