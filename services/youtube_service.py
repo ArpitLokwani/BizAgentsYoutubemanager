@@ -17,6 +17,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 CLIENT_SECRETS_FILE = BASE_DIR / "client_secrets.json"
+LEGACY_CLIENT_SECRET_FILE = BASE_DIR / "client_secret.json"
+CLIENT_SECRET_ENV = "YOUTUBE_CLIENT_SECRET_JSON"
 
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -69,21 +71,51 @@ def create_oauth_flow(
     is passed back into this function.
     """
 
-    if not CLIENT_SECRETS_FILE.exists():
-        raise FileNotFoundError(
-            f"client_secrets.json not found at: {CLIENT_SECRETS_FILE}"
+    flow_options = {
+        "state": state,
+        "redirect_uri": REDIRECT_URI,
+        "code_verifier": code_verifier,
+        "autogenerate_code_verifier": code_verifier is None,
+    }
+
+    client_secret_json = os.getenv(CLIENT_SECRET_ENV)
+
+    if client_secret_json:
+        try:
+            client_config = json.loads(client_secret_json)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(
+                f"{CLIENT_SECRET_ENV} must contain valid Google OAuth JSON."
+            ) from error
+
+        flow = Flow.from_client_config(
+            client_config,
+            scopes=SCOPES,
+            **flow_options,
         )
 
-    flow = Flow.from_client_secrets_file(
-        str(CLIENT_SECRETS_FILE),
-        scopes=SCOPES,
-        state=state,
-        redirect_uri=REDIRECT_URI,
-        code_verifier=code_verifier,
-        autogenerate_code_verifier=(
-            code_verifier is None
-        ),
-    )
+    else:
+        client_secret_file = next(
+            (
+                path
+                for path in (CLIENT_SECRETS_FILE, LEGACY_CLIENT_SECRET_FILE)
+                if path.is_file()
+            ),
+            None,
+        )
+
+        if client_secret_file is None:
+            raise FileNotFoundError(
+                "Google OAuth client JSON is missing. Set "
+                f"{CLIENT_SECRET_ENV} in the server environment, or include "
+                "client_secrets.json."
+            )
+
+        flow = Flow.from_client_secrets_file(
+            str(client_secret_file),
+            scopes=SCOPES,
+            **flow_options,
+        )
 
     return flow
 
