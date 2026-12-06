@@ -2,6 +2,8 @@
 import subprocess
 from pathlib import Path
 
+from services.ffmpeg_utils import get_ffmpeg_executable
+
 
 # =====================================================
 # AUDIO CONFIGURATION
@@ -59,7 +61,7 @@ def create_background_audio(
     )
 
     command = [
-        "ffmpeg",
+        get_ffmpeg_executable(),
         "-y",
 
         # Original narration

@@ -2,6 +2,8 @@
 import subprocess
 from pathlib import Path
 
+from services.ffmpeg_utils import get_ffmpeg_executable
+
 
 ALLOWED_DURATIONS = {10, 15, 25}
 
@@ -46,7 +48,7 @@ def create_video(
 
     scene_duration = duration / len(image_paths)
 
-    command = ["ffmpeg", "-y"]
+    command = [get_ffmpeg_executable(), "-y"]
 
     # --------------------------------------------------
     # IMAGE INPUTS

@@ -9,6 +9,7 @@ opentelemetry-api==1.45.3
 pydantic==2.14.4
 pydantic_core==2.50.5
 python-dotenv==1.2.4
+imageio-ffmpeg
 python-multipart==0.0.34
 starlette==1.10.0
 typing-inspection==0.4.5
