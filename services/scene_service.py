@@ -55,7 +55,7 @@ Rules:
 """
 
     response = client.responses.create(
-        model="gpt-5-mini",
+        model="gpt-6-luna",
         input=prompt,
     )
 
