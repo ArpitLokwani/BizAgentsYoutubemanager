@@ -22,4 +22,5 @@ openai
 google-api-python-client
 google-auth-oauthlib
 google-auth-httplib2
+youtube-transcript-api
 cryptography==45.0.1

@@ -15,7 +15,9 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend.agent import create_short
+from backend.agent import create_short, generate_youtube_metadata
+from services.script_service import generate_script
+from services.video_reference_service import get_video_reference
 
 from services.youtube_service import (
     get_authorization_url,
@@ -135,6 +137,21 @@ class CreateShortRequest(BaseModel):
     topic: str
     language: str = "English"
     duration: int = Field(default=15)
+    voice_preset: str = "female_soft"
+    source_context: str = ""
+    script_override: str = ""
+    metadata_override: dict | None = None
+
+
+class PrepareShortRequest(BaseModel):
+    topic: str
+    language: str = "English"
+    duration: int = Field(default=15)
+    source_context: str = ""
+
+
+class VideoReferenceRequest(BaseModel):
+    video_url: str
 
 
 class YouTubeUploadRequest(BaseModel):
@@ -193,6 +210,42 @@ def health():
 # CREATE SHORT
 # ============================================================
 
+@app.post("/api/video-reference")
+def analyze_video_reference(request: VideoReferenceRequest):
+    try:
+        return get_video_reference(request.video_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        print("Video reference lookup failed:", repr(exc))
+        raise HTTPException(
+            status_code=502,
+            detail="Could not analyze this video right now. You can still paste its transcript manually.",
+        ) from exc
+
+
+@app.post("/api/prepare-short")
+def prepare_short(request: PrepareShortRequest):
+    validate_duration(request.duration)
+    if not request.topic.strip():
+        raise HTTPException(status_code=400, detail="Topic is required.")
+    try:
+        script = generate_script(
+            topic=request.topic.strip(),
+            language=request.language,
+            duration=request.duration,
+            source_context=request.source_context[:12000],
+        )
+        metadata = generate_youtube_metadata(
+            topic=request.topic.strip(),
+            language=request.language,
+            script=script,
+        )
+        return {"script": script, "metadata": metadata}
+    except Exception as exc:
+        print("Short preparation failed:", repr(exc))
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
 @app.post("/api/create-short")
 def create_youtube_short(request: CreateShortRequest):
 
@@ -211,6 +264,10 @@ def create_youtube_short(request: CreateShortRequest):
             topic=request.topic.strip(),
             language=request.language,
             duration=request.duration,
+            voice_preset=request.voice_preset,
+            source_context=request.source_context[:12000],
+            script_override=request.script_override,
+            metadata_override=request.metadata_override,
         )
 
         if not isinstance(result, dict):

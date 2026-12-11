@@ -260,6 +260,9 @@ def create_short(
     language: str = "Hindi",
     duration: int = 15,
     voice_preset: str = "female_soft",
+    source_context: str = "",
+    script_override: str = "",
+    metadata_override: dict | None = None,
 ):
 
     # Validate duration
@@ -297,10 +300,11 @@ def create_short(
 
     print("\n[1/7] Generating script...")
 
-    script = generate_script(
+    script = script_override.strip() or generate_script(
         topic=topic,
         language=language,
         duration=duration,
+        source_context=source_context,
     )
 
     if not script:
@@ -315,7 +319,7 @@ def create_short(
 
     print("\n[2/7] Generating YouTube metadata...")
 
-    metadata = generate_youtube_metadata(
+    metadata = metadata_override or generate_youtube_metadata(
         topic=topic,
         language=language,
         script=script,
