@@ -11,14 +11,16 @@ ALLOWED_DURATIONS = {10, 15, 25}
 def create_video(
     audio_path: str,
     output_path: str,
-    image_paths: list[str],
+    image_paths: list[str] | None = None,
     duration: int = 15,
+    video_paths: list[str] | None = None,
+    video_durations: list[int] | None = None,
 ):
     """
     Create a vertical YouTube Short with an exact duration.
 
     Supported durations: 10, 15 and 25 seconds.
-    Images are distributed evenly across the video.
+    Images receive a slow zoom animation and are distributed evenly.
     Audio is trimmed or padded to match the requested duration.
     """
 
@@ -32,35 +34,44 @@ def create_video(
         exist_ok=True,
     )
 
-    if not image_paths:
-        raise RuntimeError("No scene images were provided")
+    image_paths = image_paths or []
+    video_paths = video_paths or []
+    video_durations = video_durations or []
+    if bool(image_paths) == bool(video_paths):
+        raise RuntimeError("Provide either scene images or generated video clips.")
+    if video_paths and video_durations and len(video_paths) != len(video_durations):
+        raise RuntimeError("Each generated video clip needs a matching duration.")
+    if video_durations and sum(video_durations) != duration:
+        raise RuntimeError("Generated clip durations must add up to the final duration.")
 
     if not Path(audio_path).exists():
         raise RuntimeError(
             f"Audio file not found: {audio_path}"
         )
 
-    for image_path in image_paths:
-        if not Path(image_path).exists():
-            raise RuntimeError(
-                f"Scene image not found: {image_path}"
-            )
+    media_paths = video_paths or image_paths
+    for media_path in media_paths:
+        if not Path(media_path).exists():
+            raise RuntimeError(f"Scene media not found: {media_path}")
 
-    scene_duration = duration / len(image_paths)
+    scene_duration = duration / len(media_paths)
 
     command = [get_ffmpeg_executable(), "-y"]
 
     # --------------------------------------------------
-    # IMAGE INPUTS
+    # SCENE INPUTS
     # --------------------------------------------------
 
-    for image_path in image_paths:
-        command.extend([
-            "-loop", "1",
-            "-framerate", "30",
-            "-t", str(scene_duration),
-            "-i", image_path,
-        ])
+    for media_path in media_paths:
+        if video_paths:
+            command.extend(["-i", media_path])
+        else:
+            command.extend([
+                "-loop", "1",
+                "-framerate", "1",
+                "-t", str(scene_duration),
+                "-i", media_path,
+            ])
 
     # --------------------------------------------------
     # AUDIO INPUT
@@ -77,34 +88,56 @@ def create_video(
 
     filter_parts = []
 
-    for index in range(len(image_paths)):
-        filter_parts.append(
-            f"[{index}:v]"
-            "scale=1080:1920:"
-            "force_original_aspect_ratio=increase,"
-            "crop=1080:1920,"
-            "fps=30,"
-            "setsar=1,"
-            f"trim=duration={scene_duration},"
-            "setpts=PTS-STARTPTS"
-            f"[v{index}]"
+    for index in range(len(media_paths)):
+        clip_duration = (
+            video_durations[index]
+            if video_paths and video_durations
+            else scene_duration
         )
+        if video_paths:
+            scene_filter = (
+                f"[{index}:v]"
+                "scale=1080:1920:"
+                "force_original_aspect_ratio=increase,"
+                "crop=1080:1920,"
+                "fps=30,"
+                "setsar=1,"
+                f"trim=duration={clip_duration},"
+                "setpts=PTS-STARTPTS"
+            )
+        else:
+            frame_count = int(scene_duration * 30)
+            scene_filter = (
+                f"[{index}:v]"
+                "scale=1080:1920:"
+                "force_original_aspect_ratio=increase,"
+                "crop=1080:1920,"
+                f"zoompan=z='min(zoom+0.0005,1.08)':"
+                "x='iw/2-(iw/zoom/2)':"
+                "y='ih/2-(ih/zoom/2)':"
+                f"d={frame_count}:s=1080x1920:fps=30,"
+                "setsar=1,"
+                f"trim=duration={clip_duration},"
+                "setpts=PTS-STARTPTS"
+            )
+
+        filter_parts.append(f"{scene_filter}[v{index}]")
 
     concat_inputs = "".join(
         f"[v{index}]"
-        for index in range(len(image_paths))
+        for index in range(len(media_paths))
     )
 
     filter_parts.append(
         f"{concat_inputs}"
-        f"concat=n={len(image_paths)}:v=1:a=0,"
+        f"concat=n={len(media_paths)}:v=1:a=0,"
         f"trim=duration={duration},"
         "setpts=PTS-STARTPTS"
         "[vout]"
     )
 
     # Normalize audio to the exact requested duration.
-    audio_index = len(image_paths)
+    audio_index = len(media_paths)
 
     filter_parts.append(
         f"[{audio_index}:a]"
@@ -149,8 +182,10 @@ def create_video(
 
     print("\n========== FFMPEG ==========")
     print("Duration:", duration, "seconds")
-    print("Scenes:", len(image_paths))
+    print("Scenes:", len(media_paths))
     print("Scene duration:", scene_duration)
+    if video_durations:
+        print("Generated clip durations:", video_durations)
     print(" ".join(command))
     print("============================")
 

@@ -17,7 +17,11 @@ from pydantic import BaseModel, Field
 
 from backend.agent import create_short, generate_youtube_metadata
 from services.script_service import generate_script
-from services.video_reference_service import get_video_reference
+from services.video_reference_service import (
+    extract_youtube_video_id,
+    get_video_reference,
+)
+from services.gemini_video_service import analyze_youtube_video
 
 from services.youtube_service import (
     get_authorization_url,
@@ -141,6 +145,7 @@ class CreateShortRequest(BaseModel):
     source_context: str = ""
     script_override: str = ""
     metadata_override: dict | None = None
+    visual_mode: str = "images"
 
 
 class PrepareShortRequest(BaseModel):
@@ -213,7 +218,25 @@ def health():
 @app.post("/api/video-reference")
 def analyze_video_reference(request: VideoReferenceRequest):
     try:
-        return get_video_reference(request.video_url)
+        video_id = extract_youtube_video_id(request.video_url)
+        canonical_url = f"https://www.youtube.com/watch?v={video_id}"
+        reference = {
+            "video_id": video_id,
+            "url": canonical_url,
+            "title": "",
+            "author": "",
+            "thumbnail_url": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+            "transcript": "",
+            "transcript_status": "unavailable",
+        }
+        try:
+            reference.update(get_video_reference(canonical_url))
+        except ValueError:
+            # Gemini can still analyze a public URL when YouTube's optional
+            # oEmbed or captions endpoints are unavailable.
+            pass
+        reference["analysis"] = analyze_youtube_video(canonical_url)
+        return reference
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -268,6 +291,7 @@ def create_youtube_short(request: CreateShortRequest):
             source_context=request.source_context[:12000],
             script_override=request.script_override,
             metadata_override=request.metadata_override,
+            visual_mode=request.visual_mode,
         )
 
         if not isinstance(result, dict):

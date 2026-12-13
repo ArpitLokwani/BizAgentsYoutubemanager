@@ -13,6 +13,7 @@ from services.scene_service import generate_scenes
 from services.image_service import generate_scene_image
 from services.video_service import create_video
 from services.audio_service import create_background_audio
+from services.gemini_video_service import generate_scene_video_clip
 
 
 # =====================================================
@@ -263,6 +264,7 @@ def create_short(
     source_context: str = "",
     script_override: str = "",
     metadata_override: dict | None = None,
+    visual_mode: str = "images",
 ):
 
     # Validate duration
@@ -276,6 +278,13 @@ def create_short(
         raise ValueError(
             f"Invalid voice preset: {voice_preset}. "
             f"Allowed values: {sorted(ALLOWED_VOICE_PRESETS)}"
+        )
+
+    if visual_mode not in {"images", "gemini_video"}:
+        raise ValueError("Visual mode must be images or gemini_video.")
+    if visual_mode == "gemini_video" and not os.getenv("GEMINI_API_KEY"):
+        raise ValueError(
+            "Gemini video generation is selected. Add GEMINI_API_KEY to .env."
         )
 
     job_id = uuid.uuid4().hex[:8]
@@ -372,11 +381,11 @@ def create_short(
 
     print("\n[5/7] Planning scenes...")
 
-    scene_counts = {
-        10: 3,
-        15: 4,
-        25: 6,
-    }
+    scene_counts = (
+        {10: 2, 15: 3, 25: 5}
+        if visual_mode == "gemini_video"
+        else {10: 3, 15: 4, 25: 6}
+    )
 
     number_of_scenes = scene_counts[duration]
 
@@ -398,31 +407,34 @@ def create_short(
         )
 
     # ---------------------------------------------
-    # 6. Generate scene images
+    # 6. Generate scene images or AI motion clips
     # ---------------------------------------------
 
-    print("\n[6/7] Generating scene images...")
-
     image_paths = []
+    video_paths = []
+    video_durations = []
 
-    for scene in scenes:
-
-        image_path = (
-            IMAGE_DIR
-            / f"{job_id}_scene_{scene['scene_number']}.png"
-        )
-
-        generate_scene_image(
-            scene_prompt=scene["visual_prompt"],
-            output_path=str(image_path),
-        )
-
-        if not image_path.exists() or image_path.stat().st_size == 0:
-            raise RuntimeError(
-                f"Scene image generation failed: {image_path}"
+    if visual_mode == "gemini_video":
+        print("\n[6/7] Generating Gemini video clips...")
+        for scene in scenes:
+            clip_path = OUTPUT_DIR / f"{job_id}_scene_{scene['scene_number']}.mp4"
+            generate_scene_video_clip(
+                scene_prompt=scene["visual_prompt"],
+                output_path=str(clip_path),
             )
-
-        image_paths.append(str(image_path))
+            video_paths.append(str(clip_path))
+            video_durations.append(5)
+    else:
+        print("\n[6/7] Generating scene images...")
+        for scene in scenes:
+            image_path = IMAGE_DIR / f"{job_id}_scene_{scene['scene_number']}.png"
+            generate_scene_image(
+                scene_prompt=scene["visual_prompt"],
+                output_path=str(image_path),
+            )
+            if not image_path.exists() or image_path.stat().st_size == 0:
+                raise RuntimeError(f"Scene image generation failed: {image_path}")
+            image_paths.append(str(image_path))
 
     # ---------------------------------------------
     # 7. Create final video
@@ -435,12 +447,17 @@ def create_short(
         output_path=str(video_path),
         image_paths=image_paths,
         duration=duration,
+        video_paths=video_paths,
+        video_durations=video_durations,
     )
 
     if not video_path.exists() or video_path.stat().st_size == 0:
         raise RuntimeError(
             f"Video generation failed. File not found: {video_path}"
         )
+
+    for clip_path in video_paths:
+        Path(clip_path).unlink(missing_ok=True)
 
     print("\n================================")
     print("SHORT CREATED SUCCESSFULLY")
@@ -452,6 +469,7 @@ def create_short(
         "language": language,
         "duration": duration,
         "voice_preset": voice_preset,
+        "visual_mode": visual_mode,
         "script": script,
         "scenes": scenes,
 
