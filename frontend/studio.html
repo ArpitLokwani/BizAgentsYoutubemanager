@@ -30,7 +30,7 @@
                 <div class="account-avatar" id="appAccountAvatar">G</div>
                 <div class="account-details">
                     <strong id="appAccountName">Sign in to Gynee</strong>
-                    <span id="appAccountPlan">Plan: unassigned</span>
+                    <span id="appAccountPlan">Google account</span>
                 </div>
             </div>
             <button class="sidebar-connect" id="appSignInButton">Sign in with Google</button>
@@ -48,11 +48,6 @@
                 <button class="nav-item" data-page="create">
                     <span class="nav-icon">＋</span>
                     Create Short
-                </button>
-
-                <button class="nav-item" data-page="shorts" id="myShortsNav">
-                    <span class="nav-icon">▣</span>
-                    My Shorts
                 </button>
 
                 <button class="nav-item" data-page="scheduler">
@@ -642,22 +637,6 @@
                 </div>
 
             </section>
-
-            <section class="page" id="page-shorts">
-                <div class="panel">
-                    <div class="panel-heading">
-                        <div>
-                            <h2>My Shorts</h2>
-                            <p>Videos created with your Gynee account.</p>
-                        </div>
-                        <button class="secondary-button" id="refreshShortsButton">Refresh</button>
-                    </div>
-                    <div id="myShortsList" class="empty-state">
-                        <strong>Sign in to view your Shorts</strong>
-                    </div>
-                </div>
-            </section>
-
 
             <!-- ================================================= -->
             <!-- MAKE VIRAL VIDEOS PAGE -->
@@ -1415,8 +1394,8 @@
 
     <!-- JAVASCRIPT -->
 
-    <script type="module" src="/firebase-auth.js?v=1"></script>
-    <script src="/app.js?v=account-history-1"></script>
+    <script type="module" src="/firebase-auth.js?v=2"></script>
+    <script src="/app.js?v=account-profile-2"></script>
 
 </body>
 

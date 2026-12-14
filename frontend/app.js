@@ -147,11 +147,6 @@ const pageInfo = {
         subtitle: "Generate engaging YouTube Shorts with AI."
     },
 
-    shorts: {
-        title: "My Shorts",
-        subtitle: "Your generated videos and account plan."
-    },
-
     viral: {
         title: "Make Viral Videos",
         subtitle: "Analyze a reference and create an original Short."
