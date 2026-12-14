@@ -2,7 +2,7 @@
 
 :root {
     --orange: #f47721;
-    --orange-dark: #e76512;
+    --orange-dark: #dc5f10;
     --orange-light: #fff2e8;
     --text: #242424;
     --muted: #858585;
@@ -235,6 +235,36 @@ button:disabled {
     font-size: 11px;
     font-weight: 700;
     margin-top: 8px;
+}
+
+#appSignOutButton[hidden], #appSignInButton[hidden] {
+    display: none;
+}
+
+.account-shorts-list {
+    display: grid;
+    gap: 12px;
+}
+
+.account-short-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: #fff;
+}
+
+.account-short-row > div {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+
+.account-short-row span, .account-short-row small {
+    color: var(--muted);
 }
 
 .sidebar-connect:hover {
@@ -472,7 +502,7 @@ button:disabled {
     min-height: 215px;
     border-radius: 15px;
     padding: 30px 34px;
-    background: linear-gradient(110deg, #fff0e5, #fff9f4);
+    background: linear-gradient(110deg, #fff0e5 0%, #fff8f1 58%, #edf3ff 100%);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -2031,6 +2061,22 @@ textarea:focus {
     margin-bottom: 12px;
 }
 
+.pricing-plan-tag {
+    color: var(--text-secondary, #777);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.2px;
+    margin-bottom: 8px;
+}
+
+.pricing-card h2.pricing-plan-name {
+    margin: 0 0 12px;
+    color: #f47b20;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+}
+
 .pricing-card h2 {
     font-size: 19px;
     font-weight: 700;
@@ -2074,7 +2120,16 @@ textarea:focus {
 .pricing-channel strong {
     color: #f47b20;
     font-size: 23px;
+}
+
+.pricing-limit strong {
     min-width: 48px;
+}
+
+.pricing-channel strong {
+    min-width: 84px;
+    font-size: 18px;
+    white-space: nowrap;
 }
 
 .pricing-limit span,
@@ -2182,7 +2237,7 @@ textarea:focus {
 
 :root {
     --orange: #f47721;
-    --orange-dark: #e76512;
+    --orange-dark: #dc5f10;
     --orange-light: #fff2e8;
     --text: #242424;
     --muted: #858585;
@@ -2652,7 +2707,7 @@ button:disabled {
     min-height: 215px;
     border-radius: 15px;
     padding: 30px 34px;
-    background: linear-gradient(110deg, #fff0e5, #fff9f4);
+    background: linear-gradient(110deg, #fff0e5 0%, #fff8f1 58%, #edf3ff 100%);
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -4348,5 +4403,281 @@ textarea:focus {
 
     .pricing-card {
         padding: 25px 20px;
+    }
+}
+
+/* Gynee Studio brand details */
+.brand h2,
+.welcome-card h2 {
+    color: #1648ad;
+}
+.brand-logo {
+    object-fit: cover;
+    background: #fff;
+    border-radius: 10px;
+}
+
+.brand-capabilities {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+}
+
+.brand-capabilities span {
+    padding: 7px 11px;
+    border: 1px solid rgba(244, 119, 33, 0.24);
+    border-radius: 999px;
+    background: #fff;
+    color: #1648ad;
+    box-shadow: inset 0 -2px 0 rgba(244, 119, 33, 0.5);
+    font-size: 11px;
+    font-weight: 700;
+}
+
+/* Dashboard polish */
+body {
+    background: #f3f5f9;
+}
+
+.sidebar {
+    background: #fff;
+    border-right-color: #e7eaf0;
+    box-shadow: 6px 0 24px rgba(26, 46, 84, 0.035);
+}
+
+.brand h2 {
+    color: #1648ad;
+}
+
+.main-content {
+    max-width: 1680px;
+    padding: 34px 42px 64px;
+}
+
+.topbar {
+    margin-bottom: 34px;
+}
+
+.topbar h1 {
+    color: #17243d;
+    font-size: 30px;
+}
+
+.connection-pill {
+    box-shadow: 0 4px 14px rgba(29, 45, 74, 0.045);
+}
+
+.welcome-card {
+    min-height: 242px;
+    padding: 36px 42px;
+    border: 1px solid rgba(244, 119, 33, 0.13);
+    box-shadow: 0 16px 40px rgba(28, 47, 83, 0.06);
+}
+
+.welcome-card h2 {
+    font-size: clamp(26px, 2.2vw, 36px);
+    line-height: 1.15;
+}
+
+.welcome-card p {
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.welcome-card .eyebrow {
+    color: #dc5f10;
+}
+
+.brand-capabilities {
+    margin: 18px 0 16px;
+}
+
+.brand-capabilities span {
+    border-color: rgba(21, 84, 209, 0.15);
+    box-shadow: 0 2px 0 rgba(244, 119, 33, 0.35);
+}
+
+.welcome-art {
+    width: 220px;
+    height: 180px;
+}
+
+.art-circle {
+    width: 132px;
+    height: 132px;
+    background: linear-gradient(145deg, #ff8b32, #f26918);
+    box-shadow: 0 18px 40px rgba(244, 119, 33, 0.24);
+}
+
+.stats-grid {
+    gap: 18px;
+    margin-top: 26px;
+}
+
+.stat-card {
+    min-height: 130px;
+    padding: 20px;
+    border-color: #e9edf3;
+    box-shadow: 0 7px 22px rgba(29, 45, 74, 0.04);
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(29, 45, 74, 0.08);
+}
+
+.stat-top {
+    color: #68748a;
+    font-size: 12px;
+}
+
+.stat-card h2 {
+    color: #1648ad;
+}
+
+@media (max-width: 1100px) {
+    .main-content {
+        padding: 28px 25px 52px;
+    }
+}
+
+@media (max-width: 760px) {
+    .main-content {
+        padding: 22px 16px 42px;
+    }
+
+    .welcome-card {
+        min-height: 220px;
+        padding: 24px;
+    }
+
+    .welcome-art {
+        width: 100px;
+    }
+}
+
+.pricing-features li {
+    position: relative;
+    padding: 9px 0 9px 23px;
+}
+
+.pricing-features li::before {
+    content: "✓";
+    position: absolute;
+    top: 9px;
+    left: 0;
+    width: auto;
+    height: auto;
+    display: block;
+    border-radius: 0;
+    background: transparent;
+    color: #f47721;
+    font-size: 14px;
+    font-weight: 800;
+}
+
+.pricing-features li::first-letter {
+    color: inherit;
+}
+
+.pricing-limit strong {
+    min-width: 48px;
+}
+
+.pricing-channel strong {
+    min-width: 84px;
+    font-size: 18px;
+    white-space: nowrap;
+}
+
+.viral-reference-section {
+    margin: 0 0 23px;
+    padding: 18px;
+    border: 1px solid rgba(244, 119, 33, 0.2);
+    border-radius: 12px;
+    background: linear-gradient(135deg, #fffaf6 0%, #fff 100%);
+}
+
+.viral-reference-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.viral-reference-heading .form-section-title {
+    margin: 0;
+    font-size: 15px;
+}
+
+.new-feature-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 8px;
+    border-radius: 999px;
+    background: #ffead9;
+    color: #c6530d;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    line-height: 1;
+}
+
+.viral-reference-section .form-description {
+    margin: 0 0 15px;
+    font-size: 11px;
+}
+
+.viral-reference-preview {
+    margin-top: 14px;
+    padding: 16px;
+    background: #fff;
+    box-shadow: none;
+}
+
+.viral-reference-preview img {
+    display: block;
+    width: 120px;
+    margin-bottom: 10px;
+    border-radius: 8px;
+}
+
+.viral-create-heading {
+    margin: 23px 0 13px;
+}
+
+.viral-prepared-content {
+    margin-top: 18px;
+}
+
+#viralVideoPreview {
+    width: 100%;
+    max-width: 300px;
+    max-height: 510px;
+    margin: 0 auto;
+    display: block;
+    border-radius: 10px;
+    background: #111;
+}
+
+.viral-reference-input-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: stretch;
+}
+
+@media (max-width: 650px) {
+    .viral-reference-section {
+        padding: 15px;
+    }
+
+    .viral-reference-input-row {
+        grid-template-columns: 1fr;
+        gap: 10px;
+    }
+
+    .viral-reference-input-row .secondary-button {
+        width: 100%;
     }
 }

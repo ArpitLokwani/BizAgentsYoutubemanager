@@ -1,5 +1,14 @@
 {
   "projects": {
     "default": "bizagents-91237"
+  },
+  "targets": {
+    "brandlinker-8fadd": {
+      "hosting": {
+        "hoppwork": [
+          "hoppwork"
+        ]
+      }
+    }
   }
 }

@@ -9,9 +9,10 @@ from contextlib import asynccontextmanager
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -59,6 +60,60 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_DURATIONS = {10, 15, 25}
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "brandlinker-8fadd")
+firebase_bearer = HTTPBearer(auto_error=False)
+_firebase_admin = None
+
+
+def get_firebase_admin():
+    """Initialize Firebase Admin lazily so local app startup works without credentials."""
+    global _firebase_admin
+    if _firebase_admin is not None:
+        return _firebase_admin
+    try:
+        import firebase_admin
+        from firebase_admin import credentials
+
+        if not firebase_admin._apps:
+            service_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+            if service_json:
+                credential = credentials.Certificate(json.loads(service_json))
+                firebase_admin.initialize_app(credential, {"projectId": FIREBASE_PROJECT_ID})
+            else:
+                firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
+        _firebase_admin = firebase_admin
+        return firebase_admin
+    except Exception as exc:
+        print("Firebase Admin initialization failed:", repr(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Firebase account storage is not configured. Set FIREBASE_SERVICE_ACCOUNT_JSON on the backend.",
+        ) from exc
+
+
+def require_firebase_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(firebase_bearer),
+):
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Sign in with Google to continue.")
+    firebase_admin = get_firebase_admin()
+    try:
+        return firebase_admin.auth.verify_id_token(credentials.credentials, check_revoked=True)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
+
+
+def get_firestore():
+    firebase_admin = get_firebase_admin()
+    from firebase_admin import firestore
+    return firestore.client()
+
+
+def get_storage_bucket():
+    get_firebase_admin()
+    from firebase_admin import storage
+    bucket_name = os.getenv("FIREBASE_STORAGE_BUCKET", "brandlinker-8fadd.firebasestorage.app")
+    return storage.bucket(bucket_name)
 
 
 # ============================================================
@@ -130,6 +185,63 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/me")
+def get_current_user(user: dict = Depends(require_firebase_user)):
+    db = get_firestore()
+    ref = db.collection("gyneeStudioUsers").document(user["uid"])
+    snapshot = ref.get()
+    profile = snapshot.to_dict() if snapshot.exists else {}
+    profile.update({
+        "uid": user["uid"],
+        "email": user.get("email"),
+        "displayName": user.get("name"),
+        "photoURL": user.get("picture"),
+    })
+    profile.setdefault("planId", "unassigned")
+    profile.setdefault("planStatus", "inactive")
+    from firebase_admin import firestore
+    profile["updatedAt"] = firestore.SERVER_TIMESTAMP
+    ref.set(profile, merge=True)
+    saved = ref.get().to_dict() or {}
+    saved.pop("updatedAt", None)
+    return saved
+
+
+@app.get("/api/shorts")
+def list_my_shorts(user: dict = Depends(require_firebase_user)):
+    docs = (get_firestore().collection("gyneeStudioShorts")
+            .where("uid", "==", user["uid"])
+            .stream())
+    items = []
+    for doc in docs:
+        item = doc.to_dict()
+        item["id"] = doc.id
+        created = item.get("createdAt")
+        if created and hasattr(created, "isoformat"):
+            item["createdAt"] = created.isoformat()
+        items.append(item)
+    items.sort(key=lambda entry: entry.get("createdAt", ""), reverse=True)
+    return {"shorts": items}
+
+
+@app.get("/api/shorts/{short_id}/video")
+def get_my_short_video(short_id: str, user: dict = Depends(require_firebase_user)):
+    doc = get_firestore().collection("gyneeStudioShorts").document(short_id).get()
+    if not doc.exists or doc.to_dict().get("uid") != user["uid"]:
+        raise HTTPException(status_code=404, detail="Short not found.")
+    storage_path = doc.to_dict().get("storagePath")
+    if not storage_path:
+        raise HTTPException(status_code=404, detail="Video file is not available in cloud storage.")
+    try:
+        content = get_storage_bucket().blob(storage_path).download_as_bytes()
+    except Exception as exc:
+        print("Stored Short download failed:", repr(exc))
+        raise HTTPException(status_code=502, detail="Could not load this video from Firebase Storage.") from exc
+    return StreamingResponse(iter([content]), media_type="video/mp4", headers={
+        "Content-Disposition": f'inline; filename="{short_id}.mp4"'
+    })
 
 
 # ============================================================
@@ -248,7 +360,7 @@ def analyze_video_reference(request: VideoReferenceRequest):
 
 
 @app.post("/api/prepare-short")
-def prepare_short(request: PrepareShortRequest):
+def prepare_short(request: PrepareShortRequest, user: dict = Depends(require_firebase_user)):
     validate_duration(request.duration)
     if not request.topic.strip():
         raise HTTPException(status_code=400, detail="Topic is required.")
@@ -270,7 +382,7 @@ def prepare_short(request: PrepareShortRequest):
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 @app.post("/api/create-short")
-def create_youtube_short(request: CreateShortRequest):
+def create_youtube_short(request: CreateShortRequest, user: dict = Depends(require_firebase_user)):
 
     validate_duration(request.duration)
 
@@ -336,6 +448,50 @@ def create_youtube_short(request: CreateShortRequest):
         )
 
         result["duration"] = request.duration
+
+        try:
+            from firebase_admin import firestore
+            db = get_firestore()
+            user_ref = db.collection("gyneeStudioUsers").document(user["uid"])
+            user_ref.set({
+                "uid": user["uid"],
+                "email": user.get("email"),
+                "displayName": user.get("name"),
+                "photoURL": user.get("picture"),
+                "shortsCreatedCount": firestore.Increment(1),
+                "updatedAt": firestore.SERVER_TIMESTAMP,
+            }, merge=True)
+            profile = user_ref.get().to_dict() or {}
+            short_id = secrets.token_hex(12)
+            storage_path = None
+            try:
+                video_name = Path(str(result.get("video_url", ""))).name
+                video_file = OUTPUT_DIR / video_name
+                if video_name and video_file.is_file():
+                    storage_path = f"gyneeStudioShorts/{user['uid']}/{short_id}.mp4"
+                    get_storage_bucket().blob(storage_path).upload_from_filename(
+                        str(video_file), content_type="video/mp4"
+                    )
+            except Exception as exc:
+                print("Firebase Storage upload failed:", repr(exc))
+            db.collection("gyneeStudioShorts").document(short_id).set({
+                "uid": user["uid"],
+                "jobId": str(result.get("job_id") or short_id),
+                "topic": request.topic.strip(),
+                "title": result.get("title", ""),
+                "script": request.script_override,
+                "duration": request.duration,
+                "visualMode": request.visual_mode,
+                "videoUrl": f"/api/shorts/{short_id}/video" if storage_path else "",
+                "storagePath": storage_path,
+                "planId": profile.get("planId", "unassigned"),
+                "createdAt": firestore.SERVER_TIMESTAMP,
+            })
+            result["account_saved"] = True
+        except Exception as exc:
+            print("Short created but Firebase history save failed:", repr(exc))
+            result["account_saved"] = False
+            result["account_save_message"] = "Video created, but account history could not be saved. Check Firebase backend configuration."
 
         return result
 

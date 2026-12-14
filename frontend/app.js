@@ -1,5 +1,7 @@
 
-const API_BASE = "https://bizagentsyoutubemanager-production.up.railway.app";
+const API_BASE = ["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? window.location.origin
+    : "https://bizagentsyoutubemanager-production.up.railway.app";
 
 function apiUrl(path) {
     return new URL(path, API_BASE).toString();
@@ -42,10 +44,14 @@ function escapeHtml(value = "") {
 }
 
 async function apiRequest(url, options = {}) {
+    const token = window.gyneeAuth?.currentUser
+        ? await window.gyneeAuth.currentUser.getIdToken()
+        : null;
     const response = await fetch(`${API_BASE}${url}`, {
         ...options,
         headers: {
             ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
             ...options.headers
         }
     });
@@ -141,6 +147,16 @@ const pageInfo = {
         subtitle: "Generate engaging YouTube Shorts with AI."
     },
 
+    shorts: {
+        title: "My Shorts",
+        subtitle: "Your generated videos and account plan."
+    },
+
+    viral: {
+        title: "Make Viral Videos",
+        subtitle: "Analyze a reference and create an original Short."
+    },
+
     scheduler: {
         title: "Scheduler",
         subtitle: "Automate your YouTube content generation and publishing."
@@ -153,7 +169,7 @@ const pageInfo = {
 
     pricing: {
         title: "Pricing",
-        subtitle: "Choose the right BizAgents Creator plan for your needs."
+        subtitle: "Choose the right Gynee Studio plan for your needs."
     }
 };
 
@@ -297,6 +313,14 @@ function updateConnectionUI(data) {
         $("sidebarConnectButton").classList.toggle("hidden", connected);
     }
 
+    if ($("disconnectYoutubeButton")) {
+        $("disconnectYoutubeButton").classList.toggle("hidden", !connected);
+    }
+
+    if ($("accountConnectionBadge")) {
+        $("accountConnectionBadge").textContent = connected ? "Connected" : "Not connected";
+    }
+
     if (connected) {
         currentChannel = {
             id: channel.id || channel.channel_id || "",
@@ -354,6 +378,37 @@ if ($("emptyConnectButton")) {
 
 if ($("addYoutubeAccountButton")) {
     $("addYoutubeAccountButton").addEventListener("click", connectYouTube);
+}
+
+async function disconnectYouTube() {
+    const button = $("disconnectYoutubeButton");
+
+    try {
+        setButtonLoading(button, true, "Disconnecting...");
+        await apiRequest("/api/youtube/disconnect", { method: "POST" });
+        channels = [];
+        currentChannel = null;
+        updateConnectionUI({ connected: false, channel: null });
+        renderChannels([]);
+        populateChannelDropdown();
+
+        if ($("connectedAccountsCount")) {
+            $("connectedAccountsCount").textContent = "0 connected accounts";
+        }
+        if ($("statChannels")) {
+            $("statChannels").textContent = "0";
+        }
+
+        showToast("YouTube disconnected from Gynee Studio.");
+    } catch (error) {
+        showToast(`Could not disconnect YouTube: ${error.message}`, "error");
+    } finally {
+        setButtonLoading(button, false);
+    }
+}
+
+if ($("disconnectYoutubeButton")) {
+    $("disconnectYoutubeButton").addEventListener("click", disconnectYouTube);
 }
 
 
@@ -608,6 +663,17 @@ function updateSidebarChannel() {
 // MANUAL SHORT GENERATION
 // ============================================================
 
+let preparedShort = false;
+
+["topic", "language", "duration", "visualMode"].forEach(id => {
+    $(id)?.addEventListener("input", () => {
+        if (!preparedShort) return;
+        preparedShort = false;
+        $("preparedContent").classList.add("hidden");
+        $("generateText").textContent = "Prepare Script & Metadata";
+    });
+});
+
 if ($("shortForm")) {
     $("shortForm").addEventListener("submit", async event => {
         event.preventDefault();
@@ -616,6 +682,39 @@ if ($("shortForm")) {
 
         if (!topic) {
             showToast("Please enter a video topic.", "error");
+            return;
+        }
+
+        if (!preparedShort) {
+            setButtonLoading($("generateButton"), true, "Preparing...");
+            try {
+                const prepared = await apiRequest("/api/prepare-short", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        topic,
+                        language: $("language").value,
+                        duration: Number($("duration").value),
+                        source_context: ""
+                    })
+                });
+                const metadata = prepared.metadata || {};
+                $("preparedScript").value = prepared.script || "";
+                $("preparedTitle").value = metadata.title || "";
+                $("preparedDescription").value = metadata.description || "";
+                $("preparedHashtags").value = (metadata.hashtags || []).join(" ");
+                $("preparedTags").value = (metadata.tags || []).join(", ");
+                $("preparedContent").classList.remove("hidden");
+                preparedShort = true;
+                $("generateText").textContent = "Create Video";
+                $("preparedContent").scrollIntoView({ behavior: "smooth", block: "nearest" });
+                showToast("Script and metadata are ready to review.");
+            } catch (error) {
+                showToast(error.message, "error");
+            } finally {
+                setButtonLoading($("generateButton"), false);
+                $("generateText").textContent = preparedShort
+                    ? "Create Video" : "Prepare Script & Metadata";
+            }
             return;
         }
 
@@ -631,13 +730,21 @@ if ($("shortForm")) {
         $("progressFill").style.width = `${progress}%`;
         $("progressPercent").textContent = `${progress}%`;
 
-        const messages = [
+        const messages = $("visualMode").value === "gemini_video"
+            ? [
+                "Preparing your script...",
+                "Generating narration...",
+                "Planning motion scenes...",
+                "Generating Gemini video clips... This can take a few minutes.",
+                "Rendering your video..."
+            ]
+            : [
             "Preparing your script...",
             "Generating narration...",
             "Creating visual scenes...",
             "Generating images...",
             "Rendering your video..."
-        ];
+            ];
 
         let messageIndex = 0;
 
@@ -665,7 +772,16 @@ if ($("shortForm")) {
                     topic,
                     language: $("language").value,
                     duration: Number($("duration").value),
-                    voice_preset: $("voiceGender").value
+                    voice_preset: $("voiceGender").value,
+                    visual_mode: $("visualMode").value,
+                    source_context: "",
+                    script_override: $("preparedScript").value.trim(),
+                    metadata_override: {
+                        title: $("preparedTitle").value.trim(),
+                        description: $("preparedDescription").value.trim(),
+                        hashtags: $("preparedHashtags").value.split(/\s+/).filter(Boolean),
+                        tags: $("preparedTags").value.split(",").map(tag => tag.trim()).filter(Boolean)
+                    }
                 })
             });
 
@@ -694,7 +810,210 @@ if ($("shortForm")) {
 
         } finally {
             $("generateButton").disabled = false;
-            $("generateText").textContent = "Generate Video";
+            $("generateText").textContent = preparedShort
+                ? "Create Video" : "Prepare Script & Metadata";
+        }
+    });
+}
+
+
+// ============================================================
+// VIRAL REFERENCE TO SHORT WORKFLOW
+// ============================================================
+
+let analyzedViralReferenceUrl = "";
+let preparedViralShort = false;
+let viralProgressInterval = null;
+
+function getViralSourceContext() {
+    const analysis = $("viralReferenceAnalysis").value.trim();
+    const transcript = $("viralReferenceTranscript").value.trim();
+    return [
+        analysis && `Gemini video analysis:\n${analysis}`,
+        transcript && `Reference captions:\n${transcript}`
+    ].filter(Boolean).join("\n\n");
+}
+
+if ($("viralAnalyzeReferenceButton")) {
+    $("viralAnalyzeReferenceButton").addEventListener("click", async () => {
+        const videoUrl = $("viralReferenceVideoUrl").value.trim();
+        if (!videoUrl) {
+            showToast("Paste a YouTube video URL first.", "error");
+            return;
+        }
+
+        preparedViralShort = false;
+        $("viralPreparedContent").classList.add("hidden");
+        $("viralResultCard").classList.add("hidden");
+        $("viralGenerateText").textContent = "Prepare Script & Metadata";
+        $("viralReferencePreview").classList.add("hidden");
+        setButtonLoading($("viralAnalyzeReferenceButton"), true, "Analyzing...");
+
+        try {
+            const reference = await apiRequest("/api/video-reference", {
+                method: "POST",
+                body: JSON.stringify({ video_url: videoUrl })
+            });
+            analyzedViralReferenceUrl = videoUrl;
+            $("viralReferenceTitle").textContent = reference.title || "YouTube video";
+            const thumbnail = $("viralReferenceThumbnail");
+            thumbnail.src = reference.thumbnail_url || "";
+            thumbnail.classList.toggle("hidden", !reference.thumbnail_url);
+            $("viralReferenceAuthor").textContent = reference.author
+                ? `By ${reference.author}` : "Video details retrieved";
+            $("viralReferenceAnalysis").value = reference.analysis || "";
+            $("viralReferenceTranscript").value = reference.transcript || "";
+            $("viralReferenceTranscriptStatus").textContent = reference.transcript
+                ? "Gemini analysis and captions are ready. Edit either before continuing."
+                : "Gemini analysis is ready. Captions were unavailable, but you can paste a transcript.";
+            if (!$("viralTopic").value.trim() && reference.title) {
+                $("viralTopic").value = reference.title;
+            }
+            $("viralReferencePreview").classList.remove("hidden");
+            showToast(reference.transcript
+                ? "Reference details and captions are ready."
+                : "Reference details are ready; captions can be pasted manually.");
+        } catch (error) {
+            analyzedViralReferenceUrl = "";
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading($("viralAnalyzeReferenceButton"), false);
+        }
+    });
+}
+
+$("viralReferenceVideoUrl")?.addEventListener("input", () => {
+    if ($("viralReferenceVideoUrl").value.trim() === analyzedViralReferenceUrl) return;
+    analyzedViralReferenceUrl = "";
+    preparedViralShort = false;
+    $("viralPreparedContent").classList.add("hidden");
+    $("viralGenerateText").textContent = "Prepare Script & Metadata";
+});
+
+["viralTopic", "viralLanguage", "viralDuration", "viralVisualMode", "viralVoiceGender", "viralReferenceAnalysis", "viralReferenceTranscript"].forEach(id => {
+    $(id)?.addEventListener("input", () => {
+        if (!preparedViralShort) return;
+        preparedViralShort = false;
+        $("viralPreparedContent").classList.add("hidden");
+        $("viralGenerateText").textContent = "Prepare Script & Metadata";
+    });
+});
+
+if ($("viralShortForm")) {
+    $("viralShortForm").addEventListener("submit", async event => {
+        event.preventDefault();
+
+        const topic = $("viralTopic").value.trim();
+        const videoUrl = $("viralReferenceVideoUrl").value.trim();
+        if (!videoUrl || videoUrl !== analyzedViralReferenceUrl) {
+            showToast("Analyze the reference video before creating your Short.", "error");
+            return;
+        }
+        if (!topic) {
+            showToast("Add a topic for your new Short.", "error");
+            return;
+        }
+
+        const generateButton = $("viralGenerateButton");
+        if (!preparedViralShort) {
+            setButtonLoading(generateButton, true, "Preparing...");
+            try {
+                const prepared = await apiRequest("/api/prepare-short", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        topic,
+                        language: $("viralLanguage").value,
+                        duration: Number($("viralDuration").value),
+                        source_context: getViralSourceContext()
+                    })
+                });
+                const metadata = prepared.metadata || {};
+                $("viralPreparedScript").value = prepared.script || "";
+                $("viralPreparedTitle").value = metadata.title || "";
+                $("viralPreparedDescription").value = metadata.description || "";
+                $("viralPreparedHashtags").value = (metadata.hashtags || []).join(" ");
+                $("viralPreparedTags").value = (metadata.tags || []).join(", ");
+                $("viralPreparedContent").classList.remove("hidden");
+                preparedViralShort = true;
+                $("viralGenerateText").textContent = "Create Video";
+                $("viralPreparedContent").scrollIntoView({ behavior: "smooth", block: "nearest" });
+                showToast("Review your original Short before creating it.");
+            } catch (error) {
+                showToast(error.message, "error");
+            } finally {
+                setButtonLoading(generateButton, false);
+                $("viralGenerateText").textContent = preparedViralShort
+                    ? "Create Video" : "Prepare Script & Metadata";
+            }
+            return;
+        }
+
+        $("viralErrorCard").classList.add("hidden");
+        $("viralResultCard").classList.add("hidden");
+        $("viralProgressCard").classList.remove("hidden");
+        generateButton.disabled = true;
+        $("viralGenerateText").textContent = "Generating...";
+
+        let progress = 5;
+        const messages = $("viralVisualMode").value === "gemini_video"
+            ? ["Preparing your script...", "Generating narration...", "Planning motion scenes...", "Generating Gemini video clips... This can take a few minutes.", "Rendering your video..."]
+            : ["Preparing your script...", "Generating narration...", "Creating visual scenes...", "Generating images...", "Rendering your video..."];
+        let messageIndex = 0;
+        $("viralProgressFill").style.width = `${progress}%`;
+        $("viralProgressPercent").textContent = `${progress}%`;
+        viralProgressInterval = setInterval(() => {
+            progress = Math.min(progress + 4, 90);
+            $("viralProgressFill").style.width = `${progress}%`;
+            $("viralProgressPercent").textContent = `${progress}%`;
+            if (progress % 20 < 5 && messageIndex < messages.length - 1) {
+                $("viralProgressMessage").textContent = messages[++messageIndex];
+            }
+        }, 1800);
+
+        try {
+            const result = await apiRequest("/api/create-short", {
+                method: "POST",
+                body: JSON.stringify({
+                    topic,
+                    language: $("viralLanguage").value,
+                    duration: Number($("viralDuration").value),
+                    voice_preset: $("viralVoiceGender").value,
+                    visual_mode: $("viralVisualMode").value,
+                    source_context: getViralSourceContext(),
+                    script_override: $("viralPreparedScript").value.trim(),
+                    metadata_override: {
+                        title: $("viralPreparedTitle").value.trim(),
+                        description: $("viralPreparedDescription").value.trim(),
+                        hashtags: $("viralPreparedHashtags").value.split(/\s+/).filter(Boolean),
+                        tags: $("viralPreparedTags").value.split(",").map(tag => tag.trim()).filter(Boolean)
+                    }
+                })
+            });
+
+            clearInterval(viralProgressInterval);
+            $("viralProgressFill").style.width = "100%";
+            $("viralProgressPercent").textContent = "100%";
+            $("viralProgressMessage").textContent = "Video created successfully.";
+            $("viralVideoPreview").src = apiUrl(result.video_url);
+            $("viralVideoPreview").load();
+            $("viralDownloadVideo").href = result.job_id
+                ? apiUrl(`/api/download/${encodeURIComponent(result.job_id)}`)
+                : apiUrl(result.video_url);
+            $("viralScriptPreview").textContent = result.script || $("viralPreparedScript").value;
+            setTimeout(() => {
+                $("viralProgressCard").classList.add("hidden");
+                $("viralResultCard").classList.remove("hidden");
+                $("viralResultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+            }, 500);
+        } catch (error) {
+            clearInterval(viralProgressInterval);
+            $("viralProgressCard").classList.add("hidden");
+            $("viralErrorCard").classList.remove("hidden");
+            $("viralErrorMessage").textContent = error.message;
+            showToast("Video generation failed.", "error");
+        } finally {
+            generateButton.disabled = false;
+            $("viralGenerateText").textContent = preparedViralShort ? "Create Video" : "Prepare Script & Metadata";
         }
     });
 }
