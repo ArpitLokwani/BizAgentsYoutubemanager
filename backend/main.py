@@ -102,9 +102,10 @@ def require_firebase_user(
 ):
     if not credentials or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Sign in with Google to continue.")
-    firebase_admin = get_firebase_admin()
+    get_firebase_admin()
+    from firebase_admin import auth as firebase_auth
     try:
-        return firebase_admin.auth.verify_id_token(credentials.credentials, check_revoked=False)
+        return firebase_auth.verify_id_token(credentials.credentials, check_revoked=False)
     except Exception as exc:
         print("Firebase ID token verification failed:", repr(exc))
         raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
