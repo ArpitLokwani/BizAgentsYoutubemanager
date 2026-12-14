@@ -2168,6 +2168,7 @@ textarea:focus {
 }
 
 .pricing-button {
+    display: block;
     width: 100%;
     border: 1px solid #f47b20;
     border-radius: 10px;
@@ -2178,6 +2179,8 @@ textarea:focus {
     padding: 14px 18px;
     cursor: pointer;
     transition: all 0.2s ease;
+    text-align: center;
+    text-decoration: none;
 }
 
 .pricing-button:hover {
@@ -4341,6 +4344,7 @@ textarea:focus {
 }
 
 .pricing-button {
+    display: block;
     width: 100%;
     border: 1px solid #f47b20;
     border-radius: 10px;
@@ -4351,6 +4355,8 @@ textarea:focus {
     padding: 14px 18px;
     cursor: pointer;
     transition: all 0.2s ease;
+    text-align: center;
+    text-decoration: none;
 }
 
 .pricing-button:hover {
