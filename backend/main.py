@@ -3,7 +3,11 @@ import os
 import json
 import re
 import secrets
+import base64
+import hashlib
+import hmac
 import threading
+import time
 from uuid import UUID
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -12,7 +16,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
@@ -51,8 +55,10 @@ from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
 from services.admin_service import (
     dashboard_data,
-    is_admin,
+    admin_login_limited,
+    clear_admin_login_failures,
     record_activity,
+    record_admin_login_failure,
     record_page_view,
     record_short,
     record_user_seen,
@@ -247,6 +253,11 @@ class UserDisabledRequest(BaseModel):
     disabled: bool
 
 
+class AdminLoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
 class ScheduleShortRequest(BaseModel):
 
     topic: str
@@ -304,10 +315,70 @@ def register_account_session(user: dict = Depends(require_firebase_user)):
     return {"success": True, "uid": user["uid"]}
 
 
-def require_admin_user(user: dict = Depends(require_firebase_user)):
-    if not is_admin(user):
-        raise HTTPException(status_code=403, detail="Admin access is not enabled for this account.")
-    return user
+def _admin_session_key():
+    return os.getenv("GYNEE_ADMIN_SESSION_SECRET", "").encode("utf-8")
+
+
+def _issue_admin_session(email: str):
+    expires_at = int(time.time()) + 8 * 60 * 60
+    payload = base64.urlsafe_b64encode(
+        json.dumps({"email": email, "exp": expires_at}, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+    signature = hmac.new(_admin_session_key(), payload.encode("ascii"), hashlib.sha256).digest()
+    token_signature = base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
+    return f"{payload}.{token_signature}", expires_at
+
+
+def _verify_admin_session(token: str):
+    try:
+        payload, token_signature = token.split(".", 1)
+        expected_signature = base64.urlsafe_b64encode(
+            hmac.new(_admin_session_key(), payload.encode("ascii"), hashlib.sha256).digest()
+        ).decode("ascii").rstrip("=")
+        if not hmac.compare_digest(token_signature, expected_signature):
+            raise ValueError("Invalid signature")
+        encoded_payload = payload + "=" * (-len(payload) % 4)
+        session = json.loads(base64.urlsafe_b64decode(encoded_payload).decode("utf-8"))
+        if int(session.get("exp", 0)) <= int(time.time()):
+            raise ValueError("Session expired")
+        expected_email = os.getenv("GYNEE_ADMIN_EMAIL", "arpit.lokwani@gmail.com").strip().lower()
+        if session.get("email", "").lower() != expected_email:
+            raise ValueError("Unknown administrator")
+        return {"email": expected_email, "uid": expected_email}
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Admin session expired. Please sign in again.") from exc
+
+
+def require_admin_user(credentials=Depends(firebase_bearer)):
+    if not credentials or credentials.scheme.lower() != "bearer":
+        raise HTTPException(status_code=401, detail="Sign in to the admin panel.")
+    if not _admin_session_key():
+        raise HTTPException(status_code=503, detail="Admin session signing is not configured in Railway.")
+    return _verify_admin_session(credentials.credentials)
+
+
+@app.post("/api/admin/login")
+def admin_login(request: AdminLoginRequest, http_request: Request):
+    ip_address = http_request.client.host if http_request.client else "unknown"
+    if admin_login_limited(ip_address):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Try again in 15 minutes.")
+
+    configured_password = os.getenv("GYNEE_ADMIN_PASSWORD", "")
+    signing_secret = _admin_session_key()
+    if not configured_password or not signing_secret:
+        raise HTTPException(status_code=503, detail="Admin login is not configured in Railway.")
+
+    configured_email = os.getenv("GYNEE_ADMIN_EMAIL", "arpit.lokwani@gmail.com").strip().lower()
+    provided_email = request.email.strip().lower()
+    email_matches = hmac.compare_digest(provided_email, configured_email)
+    password_matches = hmac.compare_digest(request.password, configured_password)
+    if not (email_matches and password_matches):
+        record_admin_login_failure(ip_address)
+        raise HTTPException(status_code=401, detail="Incorrect admin email or password.")
+
+    clear_admin_login_failures(ip_address)
+    token, expires_at = _issue_admin_session(configured_email)
+    return {"access_token": token, "token_type": "bearer", "expires_at": expires_at}
 
 
 def track_activity(user: dict, action: str, detail: str = ""):
@@ -328,8 +399,6 @@ def admin_set_user_status(
     request: UserDisabledRequest,
     admin: dict = Depends(require_admin_user),
 ):
-    if uid == admin["uid"] and request.disabled:
-        raise HTTPException(status_code=400, detail="You cannot disable your own admin account.")
     if not set_user_disabled(uid, request.disabled):
         raise HTTPException(status_code=404, detail="User not found in Gynee activity records.")
     return {"success": True, "uid": uid, "disabled": request.disabled}

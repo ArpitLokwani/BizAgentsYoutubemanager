@@ -1,22 +1,9 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
-
-const firebaseConfig = {
-  apiKey: "AIzaSyBPgHvhsEI4LIJAkz1bp2S75-v6enCPPL4",
-  authDomain: "brandlinker-8fadd.firebaseapp.com",
-  projectId: "brandlinker-8fadd",
-  storageBucket: "brandlinker-8fadd.firebasestorage.app",
-  messagingSenderId: "486806356662",
-  appId: "1:486806356662:web:93af434d5408335ba6dc17"
-};
-const auth = getAuth(initializeApp(firebaseConfig));
-const provider = new GoogleAuthProvider();
-provider.setCustomParameters({ prompt: "select_account" });
 const API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname)
   ? location.origin
   : "https://bizagentsyoutubemanager-production.up.railway.app";
 const $ = (id) => document.getElementById(id);
 let cachedUsers = [];
+const SESSION_KEY = "gyneeAdminSession";
 
 function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -36,13 +23,13 @@ function setStatus(message, isError = false) {
 }
 
 async function api(path, options = {}) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("Sign in with your admin Google account.");
+  const token = sessionStorage.getItem(SESSION_KEY);
+  if (!token) throw new Error("Sign in to the admin panel.");
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${await user.getIdToken(true)}`,
+      Authorization: `Bearer ${token}`,
       ...(options.headers || {})
     }
   });
@@ -97,18 +84,51 @@ async function loadDashboard() {
     renderShorts(data.shorts || []);
     renderActivity(data.activity || []);
     $("dashboard").hidden = false;
-    setStatus(`Signed in as ${auth.currentUser.email}.`);
+    $("adminLoginForm").hidden = true;
+    setStatus("Signed in to the admin dashboard.");
   } catch (error) {
     $("dashboard").hidden = true;
+    if (error.message.includes("session expired")) {
+      sessionStorage.removeItem(SESSION_KEY);
+      $("adminLoginForm").hidden = false;
+      $("signOutButton").hidden = true;
+    }
     setStatus(error.message, true);
   }
 }
 
-$("signInButton").addEventListener("click", async () => {
-  try { await signInWithPopup(auth, provider); }
-  catch (error) { setStatus(error.message || "Google sign-in failed.", true); }
+$("adminLoginForm").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("loginButton");
+  button.disabled = true;
+  button.textContent = "Signing in…";
+  try {
+    const response = await fetch(`${API_BASE}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: $("adminEmail").value, password: $("adminPassword").value })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.detail || "Admin sign-in failed.");
+    sessionStorage.setItem(SESSION_KEY, result.access_token);
+    $("adminPassword").value = "";
+    $("signOutButton").hidden = false;
+    $("refreshButton").hidden = false;
+    await loadDashboard();
+  } catch (error) {
+    setStatus(error.message || "Admin sign-in failed.", true);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Sign in";
+  }
 });
-$("signOutButton").addEventListener("click", () => signOut(auth));
+$("signOutButton").addEventListener("click", () => {
+  sessionStorage.removeItem(SESSION_KEY);
+  $("adminLoginForm").hidden = false;
+  $("dashboard").hidden = true;
+  $("signOutButton").hidden = true;
+  setStatus("You are signed out.");
+});
 $("refreshButton").addEventListener("click", loadDashboard);
 $("userSearch").addEventListener("input", () => renderUsers(cachedUsers));
 $("usersTable").addEventListener("click", async (event) => {
@@ -127,11 +147,12 @@ $("usersTable").addEventListener("click", async (event) => {
   }
 });
 
-onAuthStateChanged(auth, (user) => {
-  $("signInButton").hidden = Boolean(user);
-  $("signOutButton").hidden = !user;
-  $("refreshButton").hidden = !user;
-  $("dashboard").hidden = true;
-  if (user) loadDashboard();
-  else setStatus("Sign in with your authorized admin Google account.");
-});
+if (sessionStorage.getItem(SESSION_KEY)) {
+  $("signOutButton").hidden = false;
+  $("refreshButton").hidden = false;
+  loadDashboard();
+} else {
+  $("adminLoginForm").hidden = false;
+  $("signOutButton").hidden = true;
+  $("refreshButton").hidden = true;
+}

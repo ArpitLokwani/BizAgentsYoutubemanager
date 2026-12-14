@@ -2,6 +2,7 @@
 
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -64,20 +65,17 @@ def init_database():
                 detail TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS admin_login_attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ip_address TEXT NOT NULL,
+                created_at REAL NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS gynee_shorts_created_idx ON gynee_shorts(created_at DESC);
             CREATE INDEX IF NOT EXISTS gynee_activity_created_idx ON gynee_activity(created_at DESC);
         """)
 
 
 init_database()
-
-
-def admin_emails():
-    return {email.strip().lower() for email in os.getenv("GYNEE_ADMIN_EMAILS", "").split(",") if email.strip()}
-
-
-def is_admin(user):
-    return bool(user.get("email") and user["email"].strip().lower() in admin_emails())
 
 
 def user_is_disabled(uid):
@@ -162,4 +160,26 @@ def dashboard_data():
     return {"stats": {"visitors": visitor_count, "page_views": page_views,
                        "users": user_count, "shorts": short_count},
             "users": users, "shorts": shorts, "activity": activity}
+
+
+def admin_login_limited(ip_address):
+    with _connect() as db:
+        cutoff = time.time() - 15 * 60
+        db.execute("DELETE FROM admin_login_attempts WHERE created_at < ?", (cutoff,))
+        count = db.execute(
+            "SELECT COUNT(*) AS n FROM admin_login_attempts WHERE ip_address = ?",
+            (ip_address,),
+        ).fetchone()["n"]
+    return count >= 10
+
+
+def record_admin_login_failure(ip_address):
+    with _connect() as db:
+        db.execute("INSERT INTO admin_login_attempts(ip_address, created_at) VALUES (?, ?)",
+                   (ip_address, time.time()))
+
+
+def clear_admin_login_failures(ip_address):
+    with _connect() as db:
+        db.execute("DELETE FROM admin_login_attempts WHERE ip_address = ?", (ip_address,))
 

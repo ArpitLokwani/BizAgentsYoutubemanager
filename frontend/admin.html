@@ -6,14 +6,13 @@
   <meta name="theme-color" content="#fffaf6">
   <title>Gynee Admin</title>
   <link rel="icon" href="/assets/gynee-mark.png">
-  <link rel="stylesheet" href="/admin.css?v=1">
+  <link rel="stylesheet" href="/admin.css?v=2">
 </head>
 <body>
   <header class="admin-header">
     <a class="brand" href="/"><img src="/assets/gynee-mark.png" alt=""><span>GYNEE <b>ADMIN</b></span></a>
     <div class="header-actions">
       <a href="/">Visit website</a>
-      <button id="signInButton" class="primary-button">Sign in with Google</button>
       <button id="signOutButton" class="secondary-button" hidden>Sign out</button>
     </div>
   </header>
@@ -22,7 +21,16 @@
       <div><span class="eyebrow">GYNEE STUDIO</span><h1>Admin dashboard</h1><p>Visitor traffic, account activity and short creation.</p></div>
       <button id="refreshButton" class="secondary-button" hidden>Refresh data</button>
     </section>
-    <div id="statusMessage" class="status-message" role="status">Sign in with your authorized admin Google account.</div>
+    <div id="statusMessage" class="status-message" role="status">Sign in to manage Gynee accounts.</div>
+    <form id="adminLoginForm" class="login-card">
+      <h2>Admin sign in</h2>
+      <p>Use your Gynee administrator credentials.</p>
+      <label for="adminEmail">Email</label>
+      <input id="adminEmail" type="email" value="arpit.lokwani@gmail.com" autocomplete="username" required>
+      <label for="adminPassword">Password</label>
+      <input id="adminPassword" type="password" autocomplete="current-password" required>
+      <button id="loginButton" class="primary-button" type="submit">Sign in</button>
+    </form>
     <section id="dashboard" hidden>
       <div class="stat-grid">
         <article class="stat-card"><span>Unique visitors</span><strong id="visitorCount">0</strong></article>
@@ -45,6 +53,6 @@
       <p class="privacy-note">Visitor counts use an anonymous browser ID. User activity shown here is limited to sign-ins, generated shorts and YouTube uploads.</p>
     </section>
   </main>
-  <script type="module" src="/admin.js?v=1"></script>
+  <script type="module" src="/admin.js?v=2"></script>
 </body>
 </html>
