@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 import threading
+from uuid import UUID
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -47,6 +48,17 @@ from services.scheduler_service import (
     delete_job,
 )
 from services.ffmpeg_utils import get_ffmpeg_executable
+from services.razorpay_service import create_razorpay_payment_link
+from services.admin_service import (
+    dashboard_data,
+    is_admin,
+    record_activity,
+    record_page_view,
+    record_short,
+    record_user_seen,
+    set_user_disabled,
+    user_is_disabled,
+)
 
 # ============================================================
 # CONFIG
@@ -97,7 +109,15 @@ def require_firebase_user(
         if not uid:
             raise ValueError("Firebase token did not contain a user ID.")
         decoded["uid"] = uid
+        if user_is_disabled(uid):
+            raise HTTPException(status_code=403, detail="This Gynee account is disabled. Contact support.")
+        try:
+            record_user_seen(decoded)
+        except Exception as analytics_error:
+            print("Account activity write failed:", repr(analytics_error))
         return decoded
+    except HTTPException:
+        raise
     except Exception as exc:
         print("Firebase ID token verification failed:", repr(exc))
         raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
@@ -214,6 +234,19 @@ class ActiveYouTubeChannelRequest(BaseModel):
     channel_id: str
 
 
+class CreatePaymentLinkRequest(BaseModel):
+    plan_id: str
+
+
+class VisitorEventRequest(BaseModel):
+    visitor_id: UUID
+    page: str = Field(default="/", max_length=200)
+
+
+class UserDisabledRequest(BaseModel):
+    disabled: bool
+
+
 class ScheduleShortRequest(BaseModel):
 
     topic: str
@@ -255,6 +288,74 @@ def health():
         "supported_durations": sorted(ALLOWED_DURATIONS),
         "ffmpeg_available": ffmpeg_available,
     }
+
+
+@app.post("/api/analytics/visit", status_code=204)
+def record_site_visit(request: VisitorEventRequest):
+    try:
+        record_page_view(str(request.visitor_id), request.page)
+    except Exception as exc:
+        print("Visitor analytics write failed:", repr(exc))
+    return None
+
+
+@app.post("/api/account/session")
+def register_account_session(user: dict = Depends(require_firebase_user)):
+    return {"success": True, "uid": user["uid"]}
+
+
+def require_admin_user(user: dict = Depends(require_firebase_user)):
+    if not is_admin(user):
+        raise HTTPException(status_code=403, detail="Admin access is not enabled for this account.")
+    return user
+
+
+def track_activity(user: dict, action: str, detail: str = ""):
+    try:
+        record_activity(user, action, detail)
+    except Exception as analytics_error:
+        print("User activity write failed:", repr(analytics_error))
+
+
+@app.get("/api/admin/dashboard")
+def admin_dashboard(_: dict = Depends(require_admin_user)):
+    return dashboard_data()
+
+
+@app.put("/api/admin/users/{uid}/status")
+def admin_set_user_status(
+    uid: str,
+    request: UserDisabledRequest,
+    admin: dict = Depends(require_admin_user),
+):
+    if uid == admin["uid"] and request.disabled:
+        raise HTTPException(status_code=400, detail="You cannot disable your own admin account.")
+    if not set_user_disabled(uid, request.disabled):
+        raise HTTPException(status_code=404, detail="User not found in Gynee activity records.")
+    return {"success": True, "uid": uid, "disabled": request.disabled}
+
+
+@app.post("/api/payments/razorpay/create-link")
+def create_razorpay_checkout(
+    request: CreatePaymentLinkRequest,
+    user: dict = Depends(require_firebase_user),
+):
+    try:
+        return {
+            "payment_url": create_razorpay_payment_link(
+                request.plan_id,
+                user["uid"],
+                user.get("email", ""),
+            )
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        print("Razorpay checkout creation failed:", repr(exc))
+        raise HTTPException(
+            status_code=502,
+            detail="Could not start Razorpay checkout. Please try again shortly.",
+        ) from exc
 
 
 # ============================================================
@@ -310,6 +411,7 @@ def prepare_short(request: PrepareShortRequest, user: dict = Depends(require_fir
             language=request.language,
             script=script,
         )
+        track_activity(user, "script_prepared", request.topic.strip())
         return {"script": script, "metadata": metadata}
     except Exception as exc:
         print("Short preparation failed:", repr(exc))
@@ -382,6 +484,11 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
         )
 
         result["duration"] = request.duration
+
+        try:
+            record_short(user, result, request)
+        except Exception as analytics_error:
+            print("Short analytics write failed:", repr(analytics_error))
 
         return result
 
@@ -825,6 +932,8 @@ def youtube_upload(
             tags=request.tags,
         )
 
+        track_activity(user, "youtube_video_uploaded", request.title)
+
         return {
             "success": True,
             **result,
@@ -870,7 +979,7 @@ def download_generated_video(job_id: str):
 # ============================================================
 
 @app.get("/api/scheduler/jobs")
-def scheduler_jobs():
+def scheduler_jobs(user: dict = Depends(require_firebase_user)):
 
     try:
 
@@ -900,7 +1009,7 @@ def scheduler_jobs():
 # ============================================================
 
 @app.post("/api/scheduler/jobs")
-def scheduler_create(request: ScheduleShortRequest):
+def scheduler_create(request: ScheduleShortRequest, user: dict = Depends(require_firebase_user)):
 
     if not request.topic.strip():
 
@@ -934,6 +1043,7 @@ def scheduler_create(request: ScheduleShortRequest):
             schedule_type=request.schedule_type,
             scheduled_at=request.scheduled_at,
         )
+        track_activity(user, "short_scheduled", request.topic.strip())
 
         print(f"Scheduled job created: {job.get('id')}")
 
@@ -964,7 +1074,7 @@ def scheduler_create(request: ScheduleShortRequest):
 # ============================================================
 
 @app.delete("/api/scheduler/jobs/{job_id}")
-def scheduler_delete(job_id: str):
+def scheduler_delete(job_id: str, user: dict = Depends(require_firebase_user)):
 
     print(f"Deleting scheduled job: {job_id}")
 
@@ -1006,7 +1116,7 @@ def scheduler_delete(job_id: str):
 # ============================================================
 
 @app.get("/api/scheduler/automations")
-def list_automations():
+def list_automations(user: dict = Depends(require_firebase_user)):
 
     try:
 
@@ -1035,7 +1145,7 @@ def list_automations():
 # ============================================================
 
 @app.post("/api/scheduler/automations")
-def create_automation(request: CreateAutomationRequest):
+def create_automation(request: CreateAutomationRequest, user: dict = Depends(require_firebase_user)):
 
     schedule_type = request.frequency or request.schedule_type
 
@@ -1099,6 +1209,7 @@ def create_automation(request: CreateAutomationRequest):
             weekly_day=request.weekly_day,
             voice_preset=request.voice_preset,
         )
+        track_activity(user, "automation_created", request.topic.strip())
 
         return {
             "success": True,
@@ -1117,7 +1228,7 @@ def create_automation(request: CreateAutomationRequest):
 
 
 @app.post("/api/scheduler/automations/{automation_id}/pause")
-def pause_automation(automation_id: str):
+def pause_automation(automation_id: str, user: dict = Depends(require_firebase_user)):
 
     job = get_job(automation_id)
     if not job:
@@ -1129,11 +1240,12 @@ def pause_automation(automation_id: str):
         )
 
     update_job(automation_id, status="PAUSED")
+    track_activity(user, "automation_paused", job.get("topic", ""))
     return {"success": True, "status": "PAUSED"}
 
 
 @app.post("/api/scheduler/automations/{automation_id}/resume")
-def resume_automation(automation_id: str):
+def resume_automation(automation_id: str, user: dict = Depends(require_firebase_user)):
 
     job = get_job(automation_id)
     if not job:
@@ -1145,11 +1257,12 @@ def resume_automation(automation_id: str):
         )
 
     update_job(automation_id, status="SCHEDULED")
+    track_activity(user, "automation_resumed", job.get("topic", ""))
     return {"success": True, "status": "SCHEDULED"}
 
 
 @app.post("/api/scheduler/automations/{automation_id}/retry")
-def retry_automation(automation_id: str):
+def retry_automation(automation_id: str, user: dict = Depends(require_firebase_user)):
 
     job = get_job(automation_id)
     if not job:
@@ -1166,6 +1279,7 @@ def retry_automation(automation_id: str):
         scheduled_at=datetime.now(dt_timezone.utc).isoformat(timespec="seconds"),
         error=None,
     )
+    track_activity(user, "automation_retried", job.get("topic", ""))
     return {"success": True, "status": "SCHEDULED"}
 
 
@@ -1174,7 +1288,7 @@ def retry_automation(automation_id: str):
 # ============================================================
 
 @app.delete("/api/scheduler/automations/{automation_id}")
-def remove_automation(automation_id: str):
+def remove_automation(automation_id: str, user: dict = Depends(require_firebase_user)):
 
     try:
 
@@ -1186,6 +1300,8 @@ def remove_automation(automation_id: str):
                 status_code=404,
                 detail="Automation not found.",
             )
+
+        track_activity(user, "automation_deleted", automation_id)
 
         return {
             "success": True,

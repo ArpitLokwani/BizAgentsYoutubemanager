@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fffaf6">
+  <title>Payment checkout — Gynee Studio</title>
+  <link rel="icon" href="/assets/gynee-mark.png">
+  <link rel="stylesheet" href="/home.css?v=1">
+  <style>
+    .payment-return { max-width: 700px; margin: 90px auto; padding: 52px; text-align: center; background: #fff; border: 1px solid #eee5dd; border-radius: 18px; }
+    .payment-return h1 { margin: 14px 0; font: 800 38px/1.1 Manrope, sans-serif; letter-spacing: -.04em; }
+    .payment-return p { color: #77716b; font-size: 14px; line-height: 1.7; }
+    .payment-return .button { margin-top: 15px; }
+    @media(max-width:600px) { .payment-return { margin: 45px 20px; padding: 32px 22px; } }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Gynee Studio home">
+      <img src="/assets/gynee-mark.png" alt="">
+      <span>GYNEE <b>STUDIO</b></span>
+    </a>
+    <a class="text-button" href="/">Home</a>
+  </header>
+  <main class="payment-return">
+    <span class="eyebrow">RAZORPAY CHECKOUT</span>
+    <h1>Thanks for choosing Gynee Studio.</h1>
+    <p id="paymentPlanMessage">You’ve returned to Gynee Studio after checkout.</p>
+    <p>This is a one-time charge for the selected billing period. Automatic monthly renewal is not enabled.</p>
+    <a class="button button-orange" href="/studio">Return to Studio <span>→</span></a>
+  </main>
+  <script>
+    const plans = {
+      starter: "Starter (₹499 for one month)",
+      professional: "Professional (₹999 for one month)",
+      lifetime: "Lifetime ownership (₹4,999 one-time)"
+    };
+    const plan = new URLSearchParams(location.search).get("plan");
+    if (plans[plan]) {
+      document.getElementById("paymentPlanMessage").textContent =
+        `You’ve returned to Gynee Studio after checkout for ${plans[plan]}.`;
+    }
+  </script>
+</body>
+</html>

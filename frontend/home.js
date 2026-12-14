@@ -15,6 +15,13 @@ const firebaseConfig = {
   appId: "1:486806356662:web:93af434d5408335ba6dc17"
 };
 const auth = getAuth(initializeApp(firebaseConfig));
+const RAZORPAY_PLAN_URLS = {
+  starter: "https://rzp.io/rzp/S57iCuQ",
+  professional: "https://rzp.io/rzp/ZPyAGpSe"
+};
+const API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname)
+  ? location.origin
+  : "https://bizagentsyoutubemanager-production.up.railway.app";
 const google = new GoogleAuthProvider();
 google.setCustomParameters({ prompt: "select_account" });
 const notice = document.getElementById("authNotice");
@@ -26,6 +33,38 @@ function showNotice(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => notice.classList.remove("show"), 5000);
 }
+
+document.querySelectorAll("[data-plan]").forEach((button) => {
+  button.addEventListener("click", async () => {
+    const originalText = button.innerHTML;
+    button.disabled = true;
+    button.textContent = "Preparing secure checkout…";
+    try {
+      const user = auth.currentUser || (await signInWithPopup(auth, google)).user;
+      const paymentPage = RAZORPAY_PLAN_URLS[button.dataset.plan];
+      if (paymentPage) {
+        window.location.assign(paymentPage);
+        return;
+      }
+      const token = await user.getIdToken(true);
+      const response = await fetch(`${API_BASE}/api/payments/razorpay/create-link`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ plan_id: button.dataset.plan })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "Could not start checkout.");
+      window.location.assign(data.payment_url);
+    } catch (error) {
+      showNotice(error.message || "Could not start checkout. Please try again.");
+      button.disabled = false;
+      button.innerHTML = originalText;
+    }
+  });
+});
 
 document.querySelectorAll("[data-auth]").forEach((button) => {
   button.addEventListener("click", async () => {

@@ -19,6 +19,8 @@ client_secret*.json
 credentials*.json
 /data/youtube_token.json
 /data/youtube_owner.json
+/data/gynee_admin.db
+/data/gynee_admin.db-*
 
 # Temporary files
 temp/

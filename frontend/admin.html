@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fffaf6">
+  <title>Gynee Admin</title>
+  <link rel="icon" href="/assets/gynee-mark.png">
+  <link rel="stylesheet" href="/admin.css?v=1">
+</head>
+<body>
+  <header class="admin-header">
+    <a class="brand" href="/"><img src="/assets/gynee-mark.png" alt=""><span>GYNEE <b>ADMIN</b></span></a>
+    <div class="header-actions">
+      <a href="/">Visit website</a>
+      <button id="signInButton" class="primary-button">Sign in with Google</button>
+      <button id="signOutButton" class="secondary-button" hidden>Sign out</button>
+    </div>
+  </header>
+  <main class="admin-main">
+    <section class="page-heading">
+      <div><span class="eyebrow">GYNEE STUDIO</span><h1>Admin dashboard</h1><p>Visitor traffic, account activity and short creation.</p></div>
+      <button id="refreshButton" class="secondary-button" hidden>Refresh data</button>
+    </section>
+    <div id="statusMessage" class="status-message" role="status">Sign in with your authorized admin Google account.</div>
+    <section id="dashboard" hidden>
+      <div class="stat-grid">
+        <article class="stat-card"><span>Unique visitors</span><strong id="visitorCount">0</strong></article>
+        <article class="stat-card"><span>Page views</span><strong id="pageViewCount">0</strong></article>
+        <article class="stat-card"><span>Registered users</span><strong id="userCount">0</strong></article>
+        <article class="stat-card"><span>Shorts created</span><strong id="shortCount">0</strong></article>
+      </div>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Users</h2><p>Review account activity and enable or disable access.</p></div><input id="userSearch" type="search" placeholder="Search name or email"></div>
+        <div class="table-scroll"><table><thead><tr><th>User</th><th>Joined</th><th>Last active</th><th>Shorts</th><th>Access</th><th></th></tr></thead><tbody id="usersTable"></tbody></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Shorts created</h2><p>Most recent 200 generated videos.</p></div></div>
+        <div class="table-scroll"><table><thead><tr><th>User</th><th>Topic</th><th>Format</th><th>Style</th><th>Created</th><th>Video</th></tr></thead><tbody id="shortsTable"></tbody></table></div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Recent activity</h2><p>Sign-ins and actions recorded by Gynee.</p></div></div>
+        <div class="table-scroll"><table><thead><tr><th>User</th><th>Action</th><th>Details</th><th>Time</th></tr></thead><tbody id="activityTable"></tbody></table></div>
+      </section>
+      <p class="privacy-note">Visitor counts use an anonymous browser ID. User activity shown here is limited to sign-ins, generated shorts and YouTube uploads.</p>
+    </section>
+  </main>
+  <script type="module" src="/admin.js?v=1"></script>
+</body>
+</html>

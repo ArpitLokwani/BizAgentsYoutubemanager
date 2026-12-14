@@ -105,6 +105,14 @@ onAuthStateChanged(auth, async (user) => {
     const profile = await ensureGyneeProfile(user);
     name.textContent = profile.name || user.displayName || user.email || "Google account";
     accountStatus.textContent = "Profile saved";
+    const response = await fetch(`${API_BASE}/api/account/session`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await user.getIdToken()}` }
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.detail || "Could not sync Gynee account activity.");
+    }
   } catch (error) {
     accountStatus.textContent = "Profile save failed";
     console.error("Could not save Firebase user profile:", error);

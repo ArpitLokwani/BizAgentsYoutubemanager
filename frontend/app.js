@@ -1689,6 +1689,38 @@ if ($("refreshChannelsButton")) {
 // INITIALIZATION
 // ============================================================
 
+document.querySelectorAll("[data-plan]").forEach(button => {
+    button.addEventListener("click", async () => {
+        if (!window.gyneeAuth?.currentUser) {
+            showToast("Sign in with Google before choosing a plan.", "error");
+            return;
+        }
+
+        setButtonLoading(button, true, "Preparing secure checkout...");
+        try {
+            const paymentPages = {
+                starter: "https://rzp.io/rzp/S57iCuQ",
+                professional: "https://rzp.io/rzp/ZPyAGpSe"
+            };
+            const paymentPage = paymentPages[button.dataset.plan];
+            if (paymentPage) {
+                window.location.assign(paymentPage);
+                return;
+            }
+            const checkout = await apiRequest("/api/payments/razorpay/create-link", {
+                method: "POST",
+                body: JSON.stringify({ plan_id: button.dataset.plan }),
+                forceAuthRefresh: true
+            });
+            if (!checkout.payment_url) throw new Error("Razorpay did not return a checkout link.");
+            window.location.assign(checkout.payment_url);
+        } catch (error) {
+            showToast(error.message || "Could not start Razorpay checkout.", "error");
+            setButtonLoading(button, false);
+        }
+    });
+});
+
 window.addEventListener("gynee-auth-state-changed", event => {
     loadYouTubeStatus();
     if (event.detail?.signedIn) {
