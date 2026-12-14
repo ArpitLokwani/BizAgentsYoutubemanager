@@ -20,8 +20,8 @@ uvicorn==0.55.0
 openai
 
 google-api-python-client
+google-auth
 google-auth-oauthlib
 google-auth-httplib2
-firebase-admin
 youtube-transcript-api
 cryptography==45.0.1

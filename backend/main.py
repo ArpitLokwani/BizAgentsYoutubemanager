@@ -73,28 +73,7 @@ DEFAULT_FRONTEND_APP_URL = (
 )
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", DEFAULT_FRONTEND_APP_URL)
 firebase_bearer = HTTPBearer(auto_error=False)
-_firebase_admin = None
 _youtube_oauth_lock = threading.RLock()
-
-
-def get_firebase_admin():
-    """Initialize Firebase token verification without requiring a service account key."""
-    global _firebase_admin
-    if _firebase_admin is not None:
-        return _firebase_admin
-    try:
-        import firebase_admin
-
-        if not firebase_admin._apps:
-            firebase_admin.initialize_app(options={"projectId": FIREBASE_PROJECT_ID})
-        _firebase_admin = firebase_admin
-        return firebase_admin
-    except Exception as exc:
-        print("Firebase Admin initialization failed:", repr(exc))
-        raise HTTPException(
-            status_code=503,
-            detail="Firebase token verification is unavailable on the backend.",
-        ) from exc
 
 
 def require_firebase_user(
@@ -102,10 +81,23 @@ def require_firebase_user(
 ):
     if not credentials or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Sign in with Google to continue.")
-    get_firebase_admin()
-    from firebase_admin import auth as firebase_auth
     try:
-        return firebase_auth.verify_id_token(credentials.credentials, check_revoked=False)
+        from google.auth.transport.requests import Request
+        from google.oauth2 import id_token
+
+        decoded = id_token.verify_firebase_token(
+            credentials.credentials,
+            Request(),
+            audience=FIREBASE_PROJECT_ID,
+        )
+        expected_issuer = f"https://securetoken.google.com/{FIREBASE_PROJECT_ID}"
+        if decoded.get("iss") != expected_issuer or decoded.get("aud") != FIREBASE_PROJECT_ID:
+            raise ValueError("Firebase token issuer or audience did not match this project.")
+        uid = decoded.get("user_id") or decoded.get("sub")
+        if not uid:
+            raise ValueError("Firebase token did not contain a user ID.")
+        decoded["uid"] = uid
+        return decoded
     except Exception as exc:
         print("Firebase ID token verification failed:", repr(exc))
         raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
@@ -216,6 +208,10 @@ class YouTubeUploadRequest(BaseModel):
     description: str = ""
     privacy_status: str = "public"
     tags: list[str] = Field(default_factory=list)
+
+
+class ActiveYouTubeChannelRequest(BaseModel):
+    channel_id: str
 
 
 class ScheduleShortRequest(BaseModel):
@@ -450,6 +446,9 @@ def youtube_status(
             "channel": channel,
         }
 
+    except HTTPException:
+        raise
+
     except Exception as e:
 
         print("YouTube status check failed:")
@@ -459,6 +458,51 @@ def youtube_status(
             "connected": False,
             "channel": None,
         }
+
+
+@app.get("/api/youtube/accounts")
+def youtube_accounts(user: dict = Depends(require_firebase_user)):
+    """Return the YouTube channel connected to this Gynee account."""
+    if get_youtube_owner() != user["uid"] or not is_youtube_connected():
+        return {"accounts": []}
+
+    try:
+        source = get_connected_channel()
+    except Exception as exc:
+        print("Could not load connected YouTube account:", repr(exc))
+        raise HTTPException(status_code=502, detail="Could not load your YouTube channel.") from exc
+
+    channel = {
+        "id": source.get("id", ""),
+        "title": source.get("title", "YouTube Channel"),
+        "handle": source.get("custom_url", ""),
+        "thumbnail": source.get("thumbnail", ""),
+        "subscribers": source.get("subscriber_count", "0"),
+        "active": True,
+        "account_email": "",
+    }
+    return {
+        "accounts": [{
+            "id": channel["id"],
+            "email": "",
+            "channels": [channel],
+        }]
+    }
+
+
+@app.post("/api/youtube/channels/active")
+def set_active_youtube_channel(
+    request: ActiveYouTubeChannelRequest,
+    user: dict = Depends(require_firebase_user),
+):
+    """Confirm the only channel available to the currently connected account."""
+    if get_youtube_owner() != user["uid"] or not is_youtube_connected():
+        raise HTTPException(status_code=401, detail="Connect your YouTube account first.")
+
+    channel = get_connected_channel()
+    if request.channel_id != channel.get("id"):
+        raise HTTPException(status_code=404, detail="That channel is not connected to this account.")
+    return {"success": True, "active_channel_id": channel["id"]}
 
 
 # ============================================================
