@@ -226,6 +226,7 @@ def record_short_for_user(uid, result, topic, duration, visual_mode, reservation
 RAZORPAY_PLAN_PAGES = {
     os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
     os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
+    "amount:100": ("basic", 100, 15),
     "amount:19900": ("basic", 19900, 15),
 }
 
@@ -234,7 +235,7 @@ def supported_plan_catalog():
     catalog = {}
     for plan_name, amount, short_limit in RAZORPAY_PLAN_PAGES.values():
         public_name = "starter" if plan_name == "standard" else plan_name
-        catalog[public_name] = {"price_inr": amount // 100, "shorts_per_month": short_limit}
+        catalog.setdefault(public_name, {"price_inr": amount // 100, "shorts_per_month": short_limit})
     return catalog
 
 
