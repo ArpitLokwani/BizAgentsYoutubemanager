@@ -73,6 +73,7 @@ document.getElementById("appSignOutButton")?.addEventListener("click", async () 
       throw new Error(result.detail || "Could not disconnect your YouTube account.");
     }
     await signOut(auth);
+    window.location.assign("/");
   } catch (error) {
     window.alert(`Sign-out failed: ${error.message}`);
   }
