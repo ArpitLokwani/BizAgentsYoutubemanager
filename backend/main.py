@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from contextlib import asynccontextmanager
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
@@ -61,6 +62,12 @@ TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_DURATIONS = {10, 15, 25}
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "brandlinker-8fadd")
+DEFAULT_FRONTEND_APP_URL = (
+    "https://gyneeai.com/studio"
+    if os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PUBLIC_DOMAIN")
+    else "http://localhost:8001/studio.html"
+)
+FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", DEFAULT_FRONTEND_APP_URL)
 firebase_bearer = HTTPBearer(auto_error=False)
 _firebase_admin = None
 
@@ -615,6 +622,12 @@ def youtube_connect():
 # YOUTUBE CALLBACK
 # ============================================================
 
+def youtube_frontend_redirect(**params):
+    separator = "&" if "?" in FRONTEND_APP_URL else "?"
+    return RedirectResponse(
+        url=f"{FRONTEND_APP_URL}{separator}{urlencode(params)}"
+    )
+
 @app.get("/api/youtube/callback")
 def youtube_callback(
     code: str | None = None,
@@ -632,29 +645,21 @@ def youtube_callback(
 
     if error:
 
-        return RedirectResponse(
-            url=f"/?youtube_error={error}"
-        )
+        return youtube_frontend_redirect(youtube_error=error)
 
     if not code:
 
-        return RedirectResponse(
-            url="/?youtube_error=missing_code"
-        )
+        return youtube_frontend_redirect(youtube_error="missing_code")
 
     if not state:
 
-        return RedirectResponse(
-            url="/?youtube_error=invalid_state"
-        )
+        return youtube_frontend_redirect(youtube_error="invalid_state")
 
     state_file = TEMP_DIR / "youtube_oauth_state.json"
 
     if not state_file.exists():
 
-        return RedirectResponse(
-            url="/?youtube_error=invalid_state"
-        )
+        return youtube_frontend_redirect(youtube_error="invalid_state")
 
     try:
 
@@ -667,9 +672,7 @@ def youtube_callback(
         print("Failed to read OAuth state file.")
         print(repr(e))
 
-        return RedirectResponse(
-            url="/?youtube_error=invalid_state"
-        )
+        return youtube_frontend_redirect(youtube_error="invalid_state")
 
     saved_state = oauth_data.get("state")
     code_verifier = oauth_data.get("code_verifier")
@@ -681,21 +684,14 @@ def youtube_callback(
 
     if not saved_state:
 
-        return RedirectResponse(
-            url="/?youtube_error=invalid_state"
-        )
+        return youtube_frontend_redirect(youtube_error="invalid_state")
 
     if not secrets.compare_digest(saved_state, state):
-
-        return RedirectResponse(
-            url="/?youtube_error=invalid_state"
-        )
+        return youtube_frontend_redirect(youtube_error="invalid_state")
 
     if not code_verifier:
 
-        return RedirectResponse(
-            url="/?youtube_error=authorization_failed"
-        )
+        return youtube_frontend_redirect(youtube_error="authorization_failed")
 
     try:
 
@@ -710,17 +706,12 @@ def youtube_callback(
         )
 
         if not channel:
-
-            return RedirectResponse(
-                url="/?youtube_error=channel_not_found"
-            )
+            return youtube_frontend_redirect(youtube_error="channel_not_found")
 
         print("YouTube channel connected successfully.")
         print(f"Channel: {channel.get('title')}")
 
-        return RedirectResponse(
-            url="/?youtube_connected=true"
-        )
+        return youtube_frontend_redirect(youtube_connected="true")
 
     except Exception as e:
 
@@ -733,9 +724,7 @@ def youtube_callback(
 
         print("================================================")
 
-        return RedirectResponse(
-            url="/?youtube_error=authorization_failed"
-        )
+        return youtube_frontend_redirect(youtube_error="authorization_failed")
 
 
 # ============================================================

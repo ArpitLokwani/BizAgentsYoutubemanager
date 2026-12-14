@@ -352,7 +352,7 @@ function handleOAuthResult() {
     if (params.get("youtube_connected") === "true") {
         showToast("YouTube account connected successfully.");
 
-        window.history.replaceState({}, document.title, "/");
+        window.history.replaceState({}, document.title, window.location.pathname);
 
         loadYouTubeStatus();
         loadChannels();
@@ -363,7 +363,7 @@ function handleOAuthResult() {
     if (error) {
         showToast(`YouTube connection failed: ${error}`, "error");
 
-        window.history.replaceState({}, document.title, "/");
+        window.history.replaceState({}, document.title, window.location.pathname);
     }
 }
 
