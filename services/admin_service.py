@@ -224,11 +224,11 @@ def record_short_for_user(uid, result, topic, duration, visual_mode, reservation
 
 
 RAZORPAY_PLAN_PAGES = {
-    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 100, 30),
+    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
     os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
-    "amount:100": ("basic", 100, 15),
     "amount:19900": ("basic", 19900, 15),
-    "amount:49900": ("standard", 49900, 30),
+    "legacy:basic:100": ("basic", 100, 15),
+    "legacy:starter:100": ("standard", 100, 30),
 }
 
 
