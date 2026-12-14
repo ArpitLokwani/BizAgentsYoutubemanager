@@ -1699,6 +1699,7 @@ document.querySelectorAll("[data-plan]").forEach(button => {
         setButtonLoading(button, true, "Preparing secure checkout...");
         try {
             const paymentPages = {
+                basic: "https://rzp.io/rzp/ZOHaeoR",
                 starter: "https://rzp.io/rzp/S57iCuQ",
                 professional: "https://rzp.io/rzp/ZPyAGpSe"
             };

@@ -16,6 +16,7 @@ const firebaseConfig = {
 };
 const auth = getAuth(initializeApp(firebaseConfig));
 const RAZORPAY_PLAN_URLS = {
+  basic: "https://rzp.io/rzp/ZOHaeoR",
   starter: "https://rzp.io/rzp/S57iCuQ",
   professional: "https://rzp.io/rzp/ZPyAGpSe"
 };
