@@ -158,6 +158,7 @@ def exchange_code_for_credentials(
     code: str,
     state: str,
     code_verifier: str,
+    save: bool = True,
 ):
 
     print("------------------------------------------------")
@@ -185,7 +186,8 @@ def exchange_code_for_credentials(
 
     print("Google authorization successful.")
 
-    save_credentials(credentials)
+    if save:
+        save_credentials(credentials)
 
     return credentials
 

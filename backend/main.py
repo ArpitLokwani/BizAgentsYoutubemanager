@@ -3,6 +3,7 @@ import os
 import json
 import re
 import secrets
+import threading
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -32,6 +33,7 @@ from services.youtube_service import (
     get_youtube_owner,
     is_youtube_connected,
     disconnect_youtube,
+    save_credentials,
     set_youtube_owner,
     upload_video,
 )
@@ -72,6 +74,7 @@ DEFAULT_FRONTEND_APP_URL = (
 FRONTEND_APP_URL = os.getenv("FRONTEND_APP_URL", DEFAULT_FRONTEND_APP_URL)
 firebase_bearer = HTTPBearer(auto_error=False)
 _firebase_admin = None
+_youtube_oauth_lock = threading.RLock()
 
 
 def get_firebase_admin():
@@ -575,11 +578,6 @@ def youtube_callback(
     code_verifier = oauth_data.get("code_verifier")
     user_id = oauth_data.get("user_id")
 
-    try:
-        state_file.unlink()
-    except Exception:
-        pass
-
     if not saved_state or not user_id:
 
         return youtube_frontend_redirect(youtube_error="invalid_state")
@@ -597,6 +595,7 @@ def youtube_callback(
             code=code,
             state=state,
             code_verifier=code_verifier,
+            save=False,
         )
 
         channel = get_connected_channel(
@@ -606,7 +605,20 @@ def youtube_callback(
         if not channel:
             return youtube_frontend_redirect(youtube_error="channel_not_found")
 
-        set_youtube_owner(user_id)
+        # Validate and persist atomically against sign-out, which removes the
+        # pending state while holding the same lock.
+        with _youtube_oauth_lock:
+            if not state_file.exists():
+                return youtube_frontend_redirect(youtube_error="invalid_state")
+            latest_state = json.loads(state_file.read_text())
+            if (
+                latest_state.get("state") != state
+                or latest_state.get("user_id") != user_id
+            ):
+                return youtube_frontend_redirect(youtube_error="invalid_state")
+            save_credentials(credentials)
+            set_youtube_owner(user_id)
+            state_file.unlink()
 
         print("YouTube channel connected successfully.")
         print(f"Channel: {channel.get('title')}")
@@ -638,26 +650,27 @@ def youtube_disconnect(user: dict = Depends(require_firebase_user)):
 
     try:
 
-        owner_id = get_youtube_owner()
-        if owner_id and owner_id != user["uid"]:
-            raise HTTPException(
-                status_code=403,
-                detail="This YouTube channel belongs to another Gynee account.",
-            )
-
         # Cancel an OAuth flow started by this user so its callback cannot
         # recreate YouTube credentials after sign-out.
         state_file = TEMP_DIR / "youtube_oauth_state.json"
-        if state_file.exists():
-            try:
-                pending = json.loads(state_file.read_text())
-                if pending.get("user_id") == user["uid"]:
-                    state_file.unlink()
-            except Exception as state_error:
-                print("Could not clear pending YouTube OAuth state:", repr(state_error))
+        with _youtube_oauth_lock:
+            owner_id = get_youtube_owner()
+            if owner_id and owner_id != user["uid"]:
+                raise HTTPException(
+                    status_code=403,
+                    detail="This YouTube channel belongs to another Gynee account.",
+                )
 
-        if owner_id == user["uid"] or not owner_id:
-            disconnect_youtube()
+            if state_file.exists():
+                try:
+                    pending = json.loads(state_file.read_text())
+                    if pending.get("user_id") == user["uid"]:
+                        state_file.unlink()
+                except Exception as state_error:
+                    print("Could not clear pending YouTube OAuth state:", repr(state_error))
+
+            if owner_id == user["uid"] or not owner_id:
+                disconnect_youtube()
 
         return {
             "success": True,
