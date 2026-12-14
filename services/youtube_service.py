@@ -24,6 +24,7 @@ DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 TOKEN_FILE = DATA_DIR / "youtube_token.json"
+OWNER_FILE = DATA_DIR / "youtube_owner.json"
 
 REDIRECT_URI = os.getenv(
     "YOUTUBE_REDIRECT_URI",
@@ -388,7 +389,27 @@ def disconnect_youtube():
 
         print("YouTube credentials deleted.")
 
+    if OWNER_FILE.exists():
+        OWNER_FILE.unlink()
+        print("YouTube connection owner deleted.")
+
     return True
+
+
+def get_youtube_owner():
+    """Return the Firebase UID that owns the saved YouTube credentials."""
+    if not OWNER_FILE.exists():
+        return None
+    try:
+        return json.loads(OWNER_FILE.read_text()).get("user_id")
+    except Exception as exc:
+        print("Failed to load YouTube connection owner:", repr(exc))
+        return None
+
+
+def set_youtube_owner(user_id: str):
+    OWNER_FILE.parent.mkdir(parents=True, exist_ok=True)
+    OWNER_FILE.write_text(json.dumps({"user_id": user_id}))
 
 
 # ============================================================

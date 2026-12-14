@@ -249,6 +249,9 @@ document.querySelectorAll("[data-go]").forEach(button => {
 
 async function connectYouTube() {
     try {
+        if (!window.gyneeAuth?.currentUser) {
+            throw new Error("Sign in to Gynee with Google before connecting YouTube.");
+        }
         const data = await apiRequest("/api/youtube/connect");
 
         if (!data.authorization_url) {
@@ -1682,6 +1685,18 @@ if ($("refreshChannelsButton")) {
 // ============================================================
 // INITIALIZATION
 // ============================================================
+
+window.addEventListener("gynee-auth-state-changed", event => {
+    loadYouTubeStatus();
+    if (event.detail?.signedIn) {
+        loadChannels();
+    } else {
+        channels = [];
+        currentChannel = null;
+        renderChannels([]);
+        populateChannelDropdown();
+    }
+});
 
 async function initializeApp() {
     handleOAuthResult();

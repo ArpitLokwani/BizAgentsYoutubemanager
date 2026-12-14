@@ -1,0 +1,32 @@
+# Python virtual environments
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# YouTube credentials
+token.json
+token*.json
+client_secret*.json
+credentials*.json
+/data/youtube_token.json
+/data/youtube_owner.json
+
+# Temporary files
+temp/
+
+# Generated media
+content/audio/*
+content/images/*
+content/output/*
+
+# macOS
+.DS_Store

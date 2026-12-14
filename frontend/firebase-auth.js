@@ -26,6 +26,9 @@ const firebaseConfig = {
 const firebaseApp = initializeApp(firebaseConfig);
 const auth = getAuth(firebaseApp);
 const db = getFirestore(firebaseApp);
+const API_BASE = ["localhost", "127.0.0.1"].includes(location.hostname)
+  ? location.origin
+  : "https://bizagentsyoutubemanager-production.up.railway.app";
 const provider = new GoogleAuthProvider();
 provider.setCustomParameters({ prompt: "select_account" });
 window.gyneeAuth = auth;
@@ -55,7 +58,25 @@ document.getElementById("appSignInButton")?.addEventListener("click", async () =
     window.alert(`Google sign-in failed: ${error.message}`);
   }
 });
-document.getElementById("appSignOutButton")?.addEventListener("click", () => signOut(auth));
+document.getElementById("appSignOutButton")?.addEventListener("click", async () => {
+  const user = auth.currentUser;
+  if (!user) return;
+
+  try {
+    const token = await user.getIdToken();
+    const response = await fetch(`${API_BASE}/api/youtube/disconnect`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result.detail || "Could not disconnect your YouTube account.");
+    }
+    await signOut(auth);
+  } catch (error) {
+    window.alert(`Sign-out failed: ${error.message}`);
+  }
+});
 
 onAuthStateChanged(auth, async (user) => {
   const signIn = document.getElementById("appSignInButton");
@@ -71,6 +92,9 @@ onAuthStateChanged(auth, async (user) => {
     name.textContent = "Sign in to Gynee";
     avatar.textContent = "G";
     accountStatus.textContent = "Google account";
+    window.dispatchEvent(new CustomEvent("gynee-auth-state-changed", {
+      detail: { signedIn: false }
+    }));
     return;
   }
 
@@ -85,4 +109,7 @@ onAuthStateChanged(auth, async (user) => {
     accountStatus.textContent = "Profile save failed";
     console.error("Could not save Firebase user profile:", error);
   }
+  window.dispatchEvent(new CustomEvent("gynee-auth-state-changed", {
+    detail: { signedIn: Boolean(user) }
+  }));
 });

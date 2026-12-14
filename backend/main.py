@@ -29,8 +29,10 @@ from services.youtube_service import (
     get_authorization_url,
     exchange_code_for_credentials,
     get_connected_channel,
+    get_youtube_owner,
     is_youtube_connected,
     disconnect_youtube,
+    set_youtube_owner,
     upload_video,
 )
 
@@ -407,11 +409,25 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
 # ============================================================
 
 @app.get("/api/youtube/status")
-def youtube_status():
+def youtube_status(
+    credentials: HTTPAuthorizationCredentials | None = Depends(firebase_bearer),
+):
 
     print("GET /api/youtube/status")
 
     try:
+
+        user = require_firebase_user(credentials) if credentials else None
+
+        owner_id = get_youtube_owner()
+        if not owner_id and is_youtube_connected():
+            # Remove credentials created before connections were tied to a
+            # Gynee sign-in, so they cannot carry into an account session.
+            disconnect_youtube()
+            return {"connected": False, "channel": None}
+
+        if not user or owner_id != user["uid"]:
+            return {"connected": False, "channel": None}
 
         connected = is_youtube_connected()
 
@@ -445,7 +461,7 @@ def youtube_status():
 # ============================================================
 
 @app.get("/api/youtube/connect")
-def youtube_connect():
+def youtube_connect(user: dict = Depends(require_firebase_user)):
 
     print("================================================")
     print("YOUTUBE CONNECT")
@@ -466,6 +482,7 @@ def youtube_connect():
                 {
                     "state": oauth_data["state"],
                     "code_verifier": oauth_data["code_verifier"],
+                    "user_id": user["uid"],
                 }
             )
         )
@@ -556,13 +573,14 @@ def youtube_callback(
 
     saved_state = oauth_data.get("state")
     code_verifier = oauth_data.get("code_verifier")
+    user_id = oauth_data.get("user_id")
 
     try:
         state_file.unlink()
     except Exception:
         pass
 
-    if not saved_state:
+    if not saved_state or not user_id:
 
         return youtube_frontend_redirect(youtube_error="invalid_state")
 
@@ -588,6 +606,8 @@ def youtube_callback(
         if not channel:
             return youtube_frontend_redirect(youtube_error="channel_not_found")
 
+        set_youtube_owner(user_id)
+
         print("YouTube channel connected successfully.")
         print(f"Channel: {channel.get('title')}")
 
@@ -612,18 +632,40 @@ def youtube_callback(
 # ============================================================
 
 @app.post("/api/youtube/disconnect")
-def youtube_disconnect():
+def youtube_disconnect(user: dict = Depends(require_firebase_user)):
 
     print("Disconnecting YouTube...")
 
     try:
 
-        disconnect_youtube()
+        owner_id = get_youtube_owner()
+        if owner_id and owner_id != user["uid"]:
+            raise HTTPException(
+                status_code=403,
+                detail="This YouTube channel belongs to another Gynee account.",
+            )
+
+        # Cancel an OAuth flow started by this user so its callback cannot
+        # recreate YouTube credentials after sign-out.
+        state_file = TEMP_DIR / "youtube_oauth_state.json"
+        if state_file.exists():
+            try:
+                pending = json.loads(state_file.read_text())
+                if pending.get("user_id") == user["uid"]:
+                    state_file.unlink()
+            except Exception as state_error:
+                print("Could not clear pending YouTube OAuth state:", repr(state_error))
+
+        if owner_id == user["uid"] or not owner_id:
+            disconnect_youtube()
 
         return {
             "success": True,
             "message": "YouTube disconnected.",
         }
+
+    except HTTPException:
+        raise
 
     except Exception as e:
 
@@ -641,13 +683,16 @@ def youtube_disconnect():
 # ============================================================
 
 @app.post("/api/youtube/upload")
-def youtube_upload(request: YouTubeUploadRequest):
+def youtube_upload(
+    request: YouTubeUploadRequest,
+    user: dict = Depends(require_firebase_user),
+):
 
     print("================================================")
     print("YOUTUBE UPLOAD")
     print("================================================")
 
-    if not is_youtube_connected():
+    if get_youtube_owner() != user["uid"] or not is_youtube_connected():
 
         raise HTTPException(
             status_code=401,
