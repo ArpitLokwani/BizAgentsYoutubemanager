@@ -23,7 +23,7 @@ from services.script_service import generate_script
 from services.video_reference_service import (
     extract_youtube_video_id,
     get_video_reference,
-    analyze_video_reference,
+    analyze_video_reference as analyze_video_reference_content,
 )
 
 from services.youtube_service import (
@@ -281,7 +281,7 @@ def analyze_video_reference(request: VideoReferenceRequest):
             # The analyzer can still provide a limited title-based response
             # when YouTube's optional metadata or captions endpoint fails.
             pass
-        reference["analysis"] = analyze_video_reference(reference)
+        reference["analysis"] = analyze_video_reference_content(reference)
         return reference
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
