@@ -68,6 +68,7 @@ from services.admin_service import (
     record_user_seen,
     set_user_disabled,
     user_is_disabled,
+    supported_plan_catalog,
 )
 
 # ============================================================
@@ -301,6 +302,7 @@ def health():
         "status": "ok",
         "service": "BizAgents YouTube Creator",
         "supported_durations": sorted(ALLOWED_DURATIONS),
+        "supported_plans": supported_plan_catalog(),
         "ffmpeg_available": ffmpeg_available,
     }
 

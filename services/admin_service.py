@@ -230,6 +230,14 @@ RAZORPAY_PLAN_PAGES = {
 }
 
 
+def supported_plan_catalog():
+    catalog = {}
+    for plan_name, amount, short_limit in RAZORPAY_PLAN_PAGES.values():
+        public_name = "starter" if plan_name == "standard" else plan_name
+        catalog[public_name] = {"price_inr": amount // 100, "shorts_per_month": short_limit}
+    return catalog
+
+
 def create_payment_intent(uid, email, requested_plan):
     plan_aliases = {
         "basic": "basic", "starter": "standard", "standard": "standard", "professional": "professional"
