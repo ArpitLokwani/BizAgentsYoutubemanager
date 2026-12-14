@@ -106,6 +106,7 @@ def require_firebase_user(
     try:
         return firebase_admin.auth.verify_id_token(credentials.credentials, check_revoked=False)
     except Exception as exc:
+        print("Firebase ID token verification failed:", repr(exc))
         raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
 
 

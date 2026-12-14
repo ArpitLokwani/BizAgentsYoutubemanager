@@ -44,11 +44,12 @@ function escapeHtml(value = "") {
 }
 
 async function apiRequest(url, options = {}) {
+    const { forceAuthRefresh = false, ...requestOptions } = options;
     const token = window.gyneeAuth?.currentUser
-        ? await window.gyneeAuth.currentUser.getIdToken()
+        ? await window.gyneeAuth.currentUser.getIdToken(forceAuthRefresh)
         : null;
     const response = await fetch(`${API_BASE}${url}`, {
-        ...options,
+        ...requestOptions,
         headers: {
             ...(options.body ? { "Content-Type": "application/json" } : {}),
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -252,7 +253,9 @@ async function connectYouTube() {
         if (!window.gyneeAuth?.currentUser) {
             throw new Error("Sign in to Gynee with Google before connecting YouTube.");
         }
-        const data = await apiRequest("/api/youtube/connect");
+        const data = await apiRequest("/api/youtube/connect", {
+            forceAuthRefresh: true
+        });
 
         if (!data.authorization_url) {
             throw new Error("Google authorization URL was not returned.");
