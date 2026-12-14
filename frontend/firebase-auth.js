@@ -31,7 +31,7 @@ provider.setCustomParameters({ prompt: "select_account" });
 window.gyneeAuth = auth;
 
 async function ensureGyneeProfile(user) {
-  const profileRef = doc(db, "mistroUsers", user.uid);
+  const profileRef = doc(db, "gyneeUsers", user.uid);
   const existing = await getDoc(profileRef);
   if (existing.exists()) return existing.data();
 
