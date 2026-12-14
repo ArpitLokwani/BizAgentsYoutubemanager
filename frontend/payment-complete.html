@@ -24,11 +24,11 @@
     <a class="text-button" href="/">Home</a>
   </header>
   <main class="payment-return">
-    <span class="eyebrow">RAZORPAY CHECKOUT</span>
-    <h1>Thanks for choosing Gynee Studio.</h1>
-    <p id="paymentPlanMessage">You’ve returned to Gynee Studio after checkout.</p>
-    <p>This is a one-time charge for the selected billing period. Automatic monthly renewal is not enabled.</p>
-    <a class="button button-orange" href="/studio">Return to Studio <span>→</span></a>
+    <span class="eyebrow" id="paymentStateLabel">RAZORPAY CHECKOUT</span>
+    <h1 id="paymentTitle">Checking payment status…</h1>
+    <p id="paymentPlanMessage">Please wait while we read the payment result.</p>
+    <p id="paymentDetail"></p>
+    <a class="button button-orange" id="paymentAction" href="/studio">Return to Studio <span>→</span></a>
   </main>
   <script>
     const plans = {
@@ -36,10 +36,43 @@
       professional: "Professional (₹999 for one month)",
       lifetime: "Lifetime ownership (₹4,999 one-time)"
     };
-    const plan = new URLSearchParams(location.search).get("plan");
+    const params = new URLSearchParams(location.search);
+    const plan = params.get("plan");
+    const state = (params.get("status") || params.get("razorpay_payment_link_status") || "").toLowerCase();
+    const detail = params.get("error_description") || params.get("error_reason") || params.get("error_code");
+    const title = document.getElementById("paymentTitle");
+    const planMessage = document.getElementById("paymentPlanMessage");
+    const detailMessage = document.getElementById("paymentDetail");
+    const action = document.getElementById("paymentAction");
+    const label = document.getElementById("paymentStateLabel");
     if (plans[plan]) {
-      document.getElementById("paymentPlanMessage").textContent =
-        `You’ve returned to Gynee Studio after checkout for ${plans[plan]}.`;
+      planMessage.textContent = `Plan selected: ${plans[plan]}.`;
+    }
+    if (["success", "paid", "captured"].includes(state)) {
+      label.textContent = "PAYMENT COMPLETE";
+      title.textContent = "Payment successful";
+      planMessage.textContent = plans[plan]
+        ? `Your payment for ${plans[plan]} is complete. Welcome to Gynee Studio.`
+        : "Your payment is complete. Welcome to Gynee Studio.";
+      detailMessage.textContent = "This is a one-time payment. Automatic monthly renewal is not enabled.";
+      action.innerHTML = "Open Gynee Studio <span>→</span>";
+    } else if (["failed", "failure", "cancelled", "canceled"].includes(state) || detail) {
+      label.textContent = "PAYMENT NOT COMPLETED";
+      title.textContent = "Payment failed";
+      planMessage.textContent = "Your payment was not completed. You can retry the checkout.";
+      detailMessage.textContent = detail ? `Razorpay detail: ${detail}` : "No payment was charged for this attempt.";
+      action.href = plan === "professional"
+        ? "https://rzp.io/rzp/ZPyAGpSe"
+        : "https://rzp.io/rzp/S57iCuQ";
+      action.innerHTML = "Try payment again <span>↗</span>";
+      action.target = "_blank";
+      action.rel = "noopener";
+    } else {
+      label.textContent = "PAYMENT STATUS";
+      title.textContent = "We couldn’t confirm the payment";
+      planMessage.textContent = "Return to Razorpay to check the result, or contact Gynee support before trying again.";
+      detailMessage.textContent = "If Razorpay shows a failed payment, you can retry from there.";
+      action.textContent = "Return to Gynee Studio";
     }
   </script>
 </body>
