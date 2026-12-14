@@ -47,10 +47,21 @@ function renderUsers(users) {
       <td><span class="user-name">${escapeHtml(user.name || "Gynee user")}</span><span class="muted">${escapeHtml(user.email)}</span></td>
       <td>${escapeHtml(formatDate(user.first_seen))}</td>
       <td>${escapeHtml(formatDate(user.last_seen))}</td>
-      <td>${Number(user.total_shorts || 0)}</td>
+      <td>${escapeHtml((user.plan_name || "Free").replace(/^./, c => c.toUpperCase()))}: ${Number(user.plan_shorts_used || 0)}/${Number(user.plan_monthly_limit || 0)}<span class="muted">${Number(user.total_shorts || 0)} total Shorts</span></td>
+      <td>${escapeHtml(formatDate(user.plan_expires_at))}</td>
       <td><span class="badge ${user.disabled ? "disabled" : "active"}">${user.disabled ? "Disabled" : "Enabled"}</span></td>
       <td><button class="table-action ${user.disabled ? "enable" : "danger"}" data-user-status="${escapeHtml(user.uid)}" data-disabled="${user.disabled ? "false" : "true"}">${user.disabled ? "Enable" : "Disable"}</button></td>
-    </tr>`).join("") : '<tr><td colspan="6" class="empty-cell">No matching users.</td></tr>';
+    </tr>`).join("") : '<tr><td colspan="7" class="empty-cell">No matching users.</td></tr>';
+}
+
+function renderPayments(payments) {
+  $("paymentsTable").innerHTML = payments.length ? payments.map(payment => `
+    <tr><td>${escapeHtml(payment.email || "Unmatched payment")}</td>
+      <td>${escapeHtml(payment.plan_name || "—")}</td>
+      <td>${escapeHtml(payment.currency || "INR")} ${(Number(payment.amount || 0) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}</td>
+      <td><span class="badge ${payment.status === "captured" ? "active" : "disabled"}">${escapeHtml(payment.status)}</span></td>
+      <td>${escapeHtml(formatDate(payment.captured_at))}</td><td>${escapeHtml(formatDate(payment.expires_at))}</td></tr>
+  `).join("") : '<tr><td colspan="6" class="empty-cell">No Razorpay payments received yet.</td></tr>';
 }
 
 function renderShorts(shorts) {
@@ -83,6 +94,7 @@ async function loadDashboard() {
     renderUsers(data.users || []);
     renderShorts(data.shorts || []);
     renderActivity(data.activity || []);
+    renderPayments(data.payments || []);
     $("dashboard").hidden = false;
     $("adminLoginForm").hidden = true;
     setStatus("Signed in to the admin dashboard.");

@@ -61,6 +61,8 @@ from services.admin_service import (
     record_admin_login_failure,
     record_page_view,
     record_short,
+    reserve_short_slot,
+    release_short_slot,
     record_user_seen,
     set_user_disabled,
     user_is_disabled,
@@ -427,6 +429,47 @@ def create_razorpay_checkout(
         ) from exc
 
 
+@app.post("/api/payments/razorpay/webhook")
+async def razorpay_webhook(request: Request):
+    secret = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
+    if not secret:
+        raise HTTPException(status_code=503, detail="Razorpay webhook is not configured.")
+    raw_body = await request.body()
+    supplied_signature = request.headers.get("X-Razorpay-Signature", "")
+    expected_signature = hmac.new(secret.encode(), raw_body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(supplied_signature, expected_signature):
+        raise HTTPException(status_code=400, detail="Invalid Razorpay webhook signature.")
+    try:
+        event = json.loads(raw_body)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid Razorpay webhook payload.") from exc
+
+    event_type = event.get("event")
+    payload = event.get("payload") or {}
+    payment = (payload.get("payment") or {}).get("entity") or {}
+    payment_link = (payload.get("payment_link") or {}).get("entity") or {}
+    if event_type == "payment.captured":
+        if payment.get("status") != "captured" or not payment.get("captured"):
+            return {"success": True, "ignored": True}
+    elif event_type == "payment_link.paid":
+        if payment.get("status") != "captured" or not payment.get("captured"):
+            return {"success": True, "ignored": True}
+        payment["email"] = payment.get("email") or (payment_link.get("customer") or {}).get("email", "")
+    else:
+        return {"success": True, "ignored": True}
+
+    notes = payment.get("notes") or {}
+    note_page_id = notes.get("page_id", "") if isinstance(notes, dict) else ""
+    page_id = (payment_link.get("id") or payment.get("invoice_id") or
+               payment.get("payment_link_id") or note_page_id)
+    from services.admin_service import record_captured_payment
+    try:
+        result = record_captured_payment(payment, page_id)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="Payment payload was incomplete.") from exc
+    return {"success": True, "payment_status": result["status"]}
+
+
 # ============================================================
 # CREATE SHORT
 # ============================================================
@@ -498,7 +541,9 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
             detail="Topic is required.",
         )
 
+    reservation_id = None
     try:
+        reservation_id = reserve_short_slot(user["uid"])
 
         result = create_short(
             topic=request.topic.strip(),
@@ -555,7 +600,8 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
         result["duration"] = request.duration
 
         try:
-            record_short(user, result, request)
+            record_short(user, result, request, reservation_id)
+            reservation_id = None
         except Exception as analytics_error:
             print("Short analytics write failed:", repr(analytics_error))
 
@@ -563,6 +609,11 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
 
     except HTTPException:
         raise
+
+    except ValueError as e:
+        if reservation_id:
+            release_short_slot(reservation_id)
+        raise HTTPException(status_code=403, detail=str(e)) from e
 
     except Exception as e:
 
@@ -572,6 +623,8 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
 
         print(f"Exception type: {type(e).__name__}")
         print(f"Exception     : {repr(e)}")
+        if reservation_id:
+            release_short_slot(reservation_id)
 
         print("================================================")
 
@@ -1111,6 +1164,7 @@ def scheduler_create(request: ScheduleShortRequest, user: dict = Depends(require
             duration=request.duration,
             schedule_type=request.schedule_type,
             scheduled_at=request.scheduled_at,
+            owner_uid=user["uid"],
         )
         track_activity(user, "short_scheduled", request.topic.strip())
 
@@ -1277,6 +1331,7 @@ def create_automation(request: CreateAutomationRequest, user: dict = Depends(req
             schedule_timezone=request.schedule_timezone,
             weekly_day=request.weekly_day,
             voice_preset=request.voice_preset,
+            owner_uid=user["uid"],
         )
         track_activity(user, "automation_created", request.topic.strip())
 

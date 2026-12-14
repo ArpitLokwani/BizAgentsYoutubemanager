@@ -12,6 +12,7 @@ from services.youtube_service import (
     is_youtube_connected,
     upload_video,
 )
+from services.admin_service import reserve_short_slot, release_short_slot, record_short_for_user
 
 
 # ============================================================
@@ -53,6 +54,20 @@ def get_connection():
     return connection
 
 
+def _record_job_short(job, result):
+    owner_uid = job.get("owner_uid") or ""
+    if not owner_uid:
+        return
+    reservation = reserve_short_slot(owner_uid)
+    try:
+        record_short_for_user(
+            owner_uid, result, job["topic"], job["duration"], "scheduled", reservation
+        )
+    except Exception:
+        release_short_slot(reservation)
+        raise
+
+
 def init_database():
 
     connection = get_connection()
@@ -79,6 +94,7 @@ def init_database():
             weekly_day INTEGER,
 
             voice_preset TEXT NOT NULL DEFAULT 'female_soft',
+            owner_uid TEXT NOT NULL DEFAULT '',
 
             status TEXT NOT NULL DEFAULT 'SCHEDULED',
 
@@ -106,6 +122,7 @@ def init_database():
         "schedule_timezone": "TEXT NOT NULL DEFAULT 'UTC'",
         "weekly_day": "INTEGER",
         "voice_preset": "TEXT NOT NULL DEFAULT 'female_soft'",
+        "owner_uid": "TEXT NOT NULL DEFAULT ''",
     }
 
     for column, definition in migrations.items():
@@ -135,6 +152,7 @@ def create_scheduled_job(
     schedule_timezone: str = "UTC",
     weekly_day: int | None = None,
     voice_preset: str = "female_soft",
+    owner_uid: str = "",
 ):
 
     init_database()
@@ -161,6 +179,7 @@ def create_scheduled_job(
             schedule_timezone,
             weekly_day,
             voice_preset,
+            owner_uid,
             status,
             video_url,
             youtube_video_id,
@@ -169,7 +188,7 @@ def create_scheduled_job(
             created_at,
             updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             job_id,
@@ -181,6 +200,7 @@ def create_scheduled_job(
             schedule_timezone,
             weekly_day,
             voice_preset,
+            owner_uid,
             "SCHEDULED",
             None,
             None,
@@ -402,6 +422,8 @@ def process_job(job_id: str):
             raise RuntimeError(
                 "Short generation completed but no video_url was returned."
             )
+
+        _record_job_short(job, result)
 
         print(
             f"[Scheduler] Video generated: "
@@ -841,6 +863,8 @@ def process_claimed_job(job_id: str):
             raise RuntimeError(
                 "Short generation completed but no video_url was returned."
             )
+
+        _record_job_short(job, result)
 
         # ----------------------------------------------------
         # YOUTUBE CONNECTION

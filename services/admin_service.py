@@ -3,7 +3,8 @@
 import os
 import sqlite3
 import time
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -32,7 +33,11 @@ def init_database():
                 first_seen TEXT NOT NULL,
                 last_seen TEXT NOT NULL,
                 total_shorts INTEGER NOT NULL DEFAULT 0,
-                disabled INTEGER NOT NULL DEFAULT 0
+                disabled INTEGER NOT NULL DEFAULT 0,
+                plan_name TEXT NOT NULL DEFAULT 'free',
+                plan_started_at TEXT,
+                plan_expires_at TEXT,
+                plan_monthly_limit INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS gynee_visitors (
                 visitor_id TEXT PRIMARY KEY,
@@ -70,9 +75,36 @@ def init_database():
                 ip_address TEXT NOT NULL,
                 created_at REAL NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS gynee_payments (
+                payment_id TEXT PRIMARY KEY,
+                uid TEXT NOT NULL DEFAULT '',
+                email TEXT NOT NULL DEFAULT '',
+                plan_name TEXT NOT NULL DEFAULT '',
+                amount INTEGER NOT NULL DEFAULT 0,
+                currency TEXT NOT NULL DEFAULT 'INR',
+                status TEXT NOT NULL,
+                page_id TEXT NOT NULL DEFAULT '',
+                captured_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL DEFAULT ''
+            );
+            CREATE TABLE IF NOT EXISTS gynee_short_reservations (
+                reservation_id TEXT PRIMARY KEY,
+                uid TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             CREATE INDEX IF NOT EXISTS gynee_shorts_created_idx ON gynee_shorts(created_at DESC);
             CREATE INDEX IF NOT EXISTS gynee_activity_created_idx ON gynee_activity(created_at DESC);
         """)
+        columns = {row[1] for row in db.execute("PRAGMA table_info(gynee_users)")}
+        migrations = {
+            "plan_name": "TEXT NOT NULL DEFAULT 'free'",
+            "plan_started_at": "TEXT",
+            "plan_expires_at": "TEXT",
+            "plan_monthly_limit": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for column, definition in migrations.items():
+            if column not in columns:
+                db.execute(f"ALTER TABLE gynee_users ADD COLUMN {column} {definition}")
 
 
 init_database()
@@ -117,18 +149,135 @@ def record_activity(user, action, detail=""):
                    (user["uid"], action[:80], detail[:300], _now()))
 
 
-def record_short(user, result, request):
+def record_short(user, result, request, reservation_id=None):
+    return record_short_for_user(
+        user["uid"], result, request.topic, request.duration, request.visual_mode, reservation_id
+    )
+
+
+def reserve_short_slot(uid):
     now = _now()
     with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        user = db.execute("""
+            SELECT plan_name, plan_started_at, plan_expires_at, plan_monthly_limit, disabled
+            FROM gynee_users WHERE uid = ?
+        """, (uid,)).fetchone()
+        if not user or user["disabled"]:
+            raise ValueError("This Gynee account is not enabled.")
+        if not user["plan_started_at"] or not user["plan_expires_at"] or user["plan_expires_at"] <= now:
+            raise ValueError("Choose an active Starter or Professional plan to create Shorts.")
+        limit = int(user["plan_monthly_limit"] or 0)
+        used = db.execute("""
+            SELECT COUNT(*) AS n FROM gynee_shorts
+            WHERE uid = ? AND created_at >= ? AND created_at < ?
+        """, (uid, user["plan_started_at"], user["plan_expires_at"])).fetchone()["n"]
+        db.execute("DELETE FROM gynee_short_reservations WHERE created_at < ?",
+                   ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"),))
+        reserved = db.execute("SELECT COUNT(*) AS n FROM gynee_short_reservations WHERE uid = ? AND created_at >= ?",
+                              (uid, (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"))).fetchone()["n"]
+        if used + reserved >= limit:
+            raise ValueError(f"Your {user['plan_name'].title()} plan includes {limit} Shorts per billing period. Upgrade or renew to create more.")
+        reservation_id = uuid.uuid4().hex
+        db.execute("INSERT INTO gynee_short_reservations(reservation_id, uid, created_at) VALUES (?, ?, ?)",
+                   (reservation_id, uid, now))
+    return reservation_id
+
+
+def release_short_slot(reservation_id):
+    if not reservation_id:
+        return
+    with _connect() as db:
+        db.execute("DELETE FROM gynee_short_reservations WHERE reservation_id = ?", (reservation_id,))
+
+
+def record_short_for_user(uid, result, topic, duration, visual_mode, reservation_id=None):
+    now = _now()
+    with _connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        user = db.execute("SELECT email, name FROM gynee_users WHERE uid = ?", (uid,)).fetchone()
+        if not user:
+            raise ValueError("Gynee user account was not found while saving the Short.")
         db.execute("""
             INSERT INTO gynee_shorts(job_id, uid, email, name, topic, duration, visual_mode, video_url, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (str(result.get("job_id", "")), user["uid"], user.get("email", ""), user.get("name", ""),
-              request.topic.strip()[:300], request.duration, request.visual_mode,
+        """, (str(result.get("job_id", "")), uid, user["email"], user["name"],
+              topic.strip()[:300], duration, visual_mode,
               str(result.get("video_url", ""))[:500], now))
-        db.execute("UPDATE gynee_users SET total_shorts = total_shorts + 1 WHERE uid = ?", (user["uid"],))
+        db.execute("UPDATE gynee_users SET total_shorts = total_shorts + 1 WHERE uid = ?", (uid,))
         db.execute("INSERT INTO gynee_activity(uid, action, detail, created_at) VALUES (?, ?, ?, ?)",
-                   (user["uid"], "short_created", request.topic.strip()[:300], now))
+                   (uid, "short_created", topic.strip()[:300], now))
+        if reservation_id:
+            db.execute("DELETE FROM gynee_short_reservations WHERE reservation_id = ? AND uid = ?",
+                       (reservation_id, uid))
+
+
+RAZORPAY_PLAN_PAGES = {
+    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
+    os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
+}
+
+
+def record_captured_payment(payment, page_id, user_uid=""):
+    payment_id = str(payment.get("id") or "").strip()
+    email = str(payment.get("email") or "").strip().lower()
+    amount = int(payment.get("amount") or 0)
+    currency = str(payment.get("currency") or "").upper()
+    captured_at = _now()
+    configured = RAZORPAY_PLAN_PAGES.get(str(page_id or ""))
+    if not configured and currency == "INR":
+        configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values() if plan[1] == amount), None)
+    plan_name, expected_amount, plan_limit = configured if configured else ("", 0, 0)
+    status = "captured_unmatched"
+    matched_uid = ""
+    expires_at = ""
+
+    if not payment_id:
+        raise ValueError("Captured Razorpay payment has no payment ID.")
+    if not configured:
+        status = "unrecognized_page"
+    elif currency != "INR" or amount != expected_amount:
+        status = "amount_mismatch"
+    else:
+        with _connect() as db:
+            user = None
+            if user_uid:
+                user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (user_uid,)).fetchone()
+            if not user and email:
+                user = db.execute("SELECT uid, email FROM gynee_users WHERE lower(email) = ? LIMIT 1", (email,)).fetchone()
+            if user:
+                matched_uid = user["uid"]
+                current_user_email = str(user["email"] or "").lower()
+                if email and current_user_email and email != current_user_email:
+                    matched_uid = ""
+                    status = "email_mismatch"
+                else:
+                    status = "captured"
+                    expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(timespec="seconds")
+            else:
+                status = "user_not_found"
+
+    with _connect() as db:
+        existing = db.execute("SELECT status FROM gynee_payments WHERE payment_id = ?", (payment_id,)).fetchone()
+        if existing and existing["status"] == "captured":
+            return {"duplicate": True, "status": "captured", "plan": plan_name}
+        db.execute("""
+            INSERT INTO gynee_payments(payment_id, uid, email, plan_name, amount, currency, status, page_id, captured_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(payment_id) DO UPDATE SET
+                uid = excluded.uid, email = excluded.email, plan_name = excluded.plan_name,
+                amount = excluded.amount, currency = excluded.currency, status = excluded.status,
+                page_id = excluded.page_id, captured_at = excluded.captured_at, expires_at = excluded.expires_at
+        """, (payment_id, matched_uid, email, plan_name, amount, currency, status, str(page_id or ""), captured_at, expires_at))
+        if status == "captured":
+            db.execute("""
+                UPDATE gynee_users
+                SET plan_name = ?, plan_started_at = ?, plan_expires_at = ?, plan_monthly_limit = ?
+                WHERE uid = ?
+            """, (plan_name, captured_at, expires_at, plan_limit, matched_uid))
+            db.execute("INSERT INTO gynee_activity(uid, action, detail, created_at) VALUES (?, ?, ?, ?)",
+                       (matched_uid, "payment_captured", f"{plan_name} · ₹{amount // 100}", captured_at))
+    return {"duplicate": False, "status": status, "plan": plan_name, "uid": matched_uid}
 
 
 def set_user_disabled(uid, disabled):
@@ -144,8 +293,12 @@ def dashboard_data():
         short_count = db.execute("SELECT COUNT(*) AS n FROM gynee_shorts").fetchone()["n"]
         user_count = db.execute("SELECT COUNT(*) AS n FROM gynee_users").fetchone()["n"]
         users = [dict(row) for row in db.execute("""
-            SELECT uid, email, name, first_seen, last_seen, total_shorts, disabled
-            FROM gynee_users ORDER BY last_seen DESC LIMIT 500
+            SELECT u.uid, u.email, u.name, u.first_seen, u.last_seen, u.total_shorts, u.disabled,
+                   u.plan_name, u.plan_started_at, u.plan_expires_at, u.plan_monthly_limit,
+                   (SELECT COUNT(*) FROM gynee_shorts s WHERE s.uid = u.uid
+                    AND u.plan_started_at IS NOT NULL AND s.created_at >= u.plan_started_at
+                    AND s.created_at < COALESCE(u.plan_expires_at, '')) AS plan_shorts_used
+            FROM gynee_users u ORDER BY u.last_seen DESC LIMIT 500
         """)]
         shorts = [dict(row) for row in db.execute("""
             SELECT job_id, uid, email, name, topic, duration, visual_mode, video_url, created_at
@@ -157,9 +310,13 @@ def dashboard_data():
             FROM gynee_activity a LEFT JOIN gynee_users u ON u.uid = a.uid
             ORDER BY a.created_at DESC LIMIT 200
         """)]
+        payments = [dict(row) for row in db.execute("""
+            SELECT payment_id, uid, email, plan_name, amount, currency, status, page_id, captured_at, expires_at
+            FROM gynee_payments ORDER BY captured_at DESC LIMIT 200
+        """)]
     return {"stats": {"visitors": visitor_count, "page_views": page_views,
                        "users": user_count, "shorts": short_count},
-            "users": users, "shorts": shorts, "activity": activity}
+            "users": users, "shorts": shorts, "activity": activity, "payments": payments}
 
 
 def admin_login_limited(ip_address):

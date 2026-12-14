@@ -1704,7 +1704,10 @@ document.querySelectorAll("[data-plan]").forEach(button => {
             };
             const paymentPage = paymentPages[button.dataset.plan];
             if (paymentPage) {
-                window.location.assign(paymentPage);
+                const checkoutUrl = new URL(paymentPage);
+                const accountEmail = window.gyneeAuth?.currentUser?.email;
+                if (accountEmail) checkoutUrl.searchParams.set("email", accountEmail);
+                window.location.assign(checkoutUrl.toString());
                 return;
             }
             const checkout = await apiRequest("/api/payments/razorpay/create-link", {

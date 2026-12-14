@@ -43,7 +43,9 @@ document.querySelectorAll("[data-plan]").forEach((button) => {
       const user = auth.currentUser || (await signInWithPopup(auth, google)).user;
       const paymentPage = RAZORPAY_PLAN_URLS[button.dataset.plan];
       if (paymentPage) {
-        window.location.assign(paymentPage);
+        const checkoutUrl = new URL(paymentPage);
+        if (user.email) checkoutUrl.searchParams.set("email", user.email);
+        window.location.assign(checkoutUrl.toString());
         return;
       }
       const token = await user.getIdToken(true);
