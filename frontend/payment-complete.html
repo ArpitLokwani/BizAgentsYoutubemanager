@@ -54,7 +54,7 @@
       planMessage.textContent = plans[plan]
         ? `Your payment for ${plans[plan]} is complete. Welcome to Gynee Studio.`
         : "Your payment is complete. Welcome to Gynee Studio.";
-      detailMessage.textContent = "This is a one-time payment. Automatic monthly renewal is not enabled.";
+      detailMessage.textContent = "Verifying the captured payment and linking it to your Gynee account…";
       action.innerHTML = "Open Gynee Studio <span>→</span>";
     } else if (["failed", "failure", "cancelled", "canceled"].includes(state) || detail) {
       label.textContent = "PAYMENT NOT COMPLETED";
@@ -73,6 +73,58 @@
       planMessage.textContent = "Return to Razorpay to check the result, or contact Gynee support before trying again.";
       detailMessage.textContent = "If Razorpay shows a failed payment, you can retry from there.";
       action.textContent = "Return to Gynee Studio";
+    }
+  </script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+
+    const apiBase = ["localhost", "127.0.0.1"].includes(location.hostname)
+      ? location.origin
+      : "https://bizagentsyoutubemanager-production.up.railway.app";
+    const paymentParams = new URLSearchParams(location.search);
+    const paymentId = paymentParams.get("razorpay_payment_id") || paymentParams.get("payment_id");
+    const title = document.getElementById("paymentTitle");
+    const detail = document.getElementById("paymentDetail");
+    const planMessage = document.getElementById("paymentPlanMessage");
+    const action = document.getElementById("paymentAction");
+
+    if (paymentId) {
+      const app = initializeApp({
+        apiKey: "AIzaSyBPgHvhsEI4LIJAkz1bp2S75-v6enCPPL4",
+        authDomain: "brandlinker-8fadd.firebaseapp.com",
+        projectId: "brandlinker-8fadd",
+        storageBucket: "brandlinker-8fadd.firebasestorage.app",
+        messagingSenderId: "486806356662",
+        appId: "1:486806356662:web:93af434d5408335ba6dc17"
+      });
+      const auth = getAuth(app);
+      onAuthStateChanged(auth, async user => {
+        if (!user) {
+          title.textContent = "Sign in to link your payment";
+          planMessage.textContent = "Your payment ID is ready, but we need your Gynee account to add the plan.";
+          detail.textContent = "Open Gynee Studio and sign in with the Google account you used before checkout.";
+          action.href = "/studio";
+          return;
+        }
+        try {
+          const token = await user.getIdToken(true);
+          const response = await fetch(`${apiBase}/api/payments/razorpay/claim`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ payment_id: paymentId })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.detail || "Payment verification is still pending.");
+          title.textContent = "Payment confirmed";
+          planMessage.textContent = `${result.plan === "standard" ? "Standard" : "Professional"} plan is active on ${user.email || "your Gynee account"}.`;
+          detail.textContent = "Your plan and monthly Shorts allowance are now available in Gynee Studio.";
+          action.href = "/studio";
+        } catch (error) {
+          title.textContent = "Payment received; account update pending";
+          detail.textContent = error.message || "Return to Gynee Studio and contact support if your plan does not appear.";
+        }
+      });
     }
   </script>
 </body>

@@ -64,3 +64,26 @@ def create_razorpay_payment_link(plan_id: str, user_id: str, email: str = "") ->
     if not payment_url:
         raise RuntimeError("Razorpay did not return a payment link.")
     return payment_url
+
+
+def fetch_razorpay_payment(payment_id: str) -> dict:
+    key_id = os.getenv("RAZORPAY_KEY_ID", "").strip()
+    key_secret = os.getenv("RAZORPAY_KEY_SECRET", "").strip()
+    if not key_id or not key_secret:
+        raise RuntimeError("Razorpay API credentials are not configured.")
+    if not payment_id.startswith("pay_") or len(payment_id) > 64:
+        raise ValueError("Razorpay payment ID is invalid.")
+    auth_value = base64.b64encode(f"{key_id}:{key_secret}".encode()).decode()
+    request = Request(
+        f"https://api.razorpay.com/v1/payments/{payment_id}",
+        headers={"Authorization": f"Basic {auth_value}"},
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=20) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Razorpay payment lookup failed ({exc.code}): {detail}") from exc
+    except URLError as exc:
+        raise RuntimeError(f"Could not reach Razorpay: {exc.reason}") from exc

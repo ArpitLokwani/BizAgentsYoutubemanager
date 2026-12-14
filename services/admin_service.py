@@ -87,6 +87,17 @@ def init_database():
                 captured_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS gynee_payment_intents (
+                intent_id TEXT PRIMARY KEY,
+                uid TEXT NOT NULL,
+                email TEXT NOT NULL DEFAULT '',
+                plan_name TEXT NOT NULL,
+                amount INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                payment_id TEXT NOT NULL DEFAULT ''
+            );
             CREATE TABLE IF NOT EXISTS gynee_short_reservations (
                 reservation_id TEXT PRIMARY KEY,
                 uid TEXT NOT NULL,
@@ -218,6 +229,45 @@ RAZORPAY_PLAN_PAGES = {
 }
 
 
+def create_payment_intent(uid, email, requested_plan):
+    plan_aliases = {"starter": "standard", "standard": "standard", "professional": "professional"}
+    plan_name = plan_aliases.get(str(requested_plan or "").lower())
+    if not plan_name:
+        raise ValueError("Choose a valid Standard or Professional plan.")
+    plan = next((value for value in RAZORPAY_PLAN_PAGES.values() if value[0] == plan_name), None)
+    if not plan:
+        raise ValueError("The selected plan is not configured.")
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat(timespec="seconds")
+    intent_id = uuid.uuid4().hex
+    expires_at = (now_dt + timedelta(hours=3)).isoformat(timespec="seconds")
+    with _connect() as db:
+        db.execute("UPDATE gynee_payment_intents SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?", (now,))
+        db.execute("""
+            INSERT INTO gynee_payment_intents(intent_id, uid, email, plan_name, amount, status, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)
+        """, (intent_id, uid, str(email or "").strip().lower(), plan_name, plan[1], now, expires_at))
+    return intent_id
+
+
+def user_can_claim_payment(uid, payment_id, amount, payment_email=""):
+    now = _now()
+    with _connect() as db:
+        payment = db.execute("SELECT uid, status FROM gynee_payments WHERE payment_id = ?", (payment_id,)).fetchone()
+        if payment and payment["status"] == "captured":
+            return payment["uid"] == uid
+        has_intent = db.execute("""
+            SELECT 1 FROM gynee_payment_intents
+            WHERE uid = ? AND amount = ? AND status = 'pending' AND expires_at > ? LIMIT 1
+        """, (uid, amount, now)).fetchone() is not None
+        if has_intent:
+            return True
+        if payment_email:
+            user = db.execute("SELECT email FROM gynee_users WHERE uid = ?", (uid,)).fetchone()
+            return bool(user and str(user["email"] or "").strip().lower() == payment_email.strip().lower())
+        return False
+
+
 def record_captured_payment(payment, page_id, user_uid=""):
     payment_id = str(payment.get("id") or "").strip()
     email = str(payment.get("email") or "").strip().lower()
@@ -239,21 +289,40 @@ def record_captured_payment(payment, page_id, user_uid=""):
     elif currency != "INR" or amount != expected_amount:
         status = "amount_mismatch"
     else:
+        intent = None
         with _connect() as db:
             user = None
             if user_uid:
                 user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (user_uid,)).fetchone()
+                if user:
+                    intent = db.execute("""
+                        SELECT intent_id, uid, email FROM gynee_payment_intents
+                        WHERE uid = ? AND status = 'pending' AND amount = ? AND expires_at > ?
+                        ORDER BY created_at DESC LIMIT 1
+                    """, (user_uid, amount, captured_at)).fetchone()
+            if not user and email:
+                intent = db.execute("""
+                    SELECT intent_id, uid, email FROM gynee_payment_intents
+                    WHERE status = 'pending' AND amount = ? AND lower(email) = ? AND expires_at > ?
+                    ORDER BY created_at DESC LIMIT 1
+                """, (amount, email, captured_at)).fetchone()
+                if intent:
+                    user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
             if not user and email:
                 user = db.execute("SELECT uid, email FROM gynee_users WHERE lower(email) = ? LIMIT 1", (email,)).fetchone()
+            if not user:
+                intents = db.execute("""
+                    SELECT intent_id, uid, email FROM gynee_payment_intents
+                    WHERE status = 'pending' AND amount = ? AND expires_at > ?
+                    ORDER BY created_at DESC LIMIT 2
+                """, (amount, captured_at)).fetchall()
+                if len(intents) == 1:
+                    intent = intents[0]
+                    user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
             if user:
                 matched_uid = user["uid"]
-                current_user_email = str(user["email"] or "").lower()
-                if email and current_user_email and email != current_user_email:
-                    matched_uid = ""
-                    status = "email_mismatch"
-                else:
-                    status = "captured"
-                    expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(timespec="seconds")
+                status = "captured"
+                expires_at = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat(timespec="seconds")
             else:
                 status = "user_not_found"
 
@@ -277,6 +346,9 @@ def record_captured_payment(payment, page_id, user_uid=""):
             """, (plan_name, captured_at, expires_at, plan_limit, matched_uid))
             db.execute("INSERT INTO gynee_activity(uid, action, detail, created_at) VALUES (?, ?, ?, ?)",
                        (matched_uid, "payment_captured", f"{plan_name} · ₹{amount // 100}", captured_at))
+            if intent:
+                db.execute("UPDATE gynee_payment_intents SET status = 'captured', payment_id = ? WHERE intent_id = ?",
+                           (payment_id, intent["intent_id"]))
     return {"duplicate": False, "status": status, "plan": plan_name, "uid": matched_uid}
 
 

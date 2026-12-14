@@ -1704,6 +1704,11 @@ document.querySelectorAll("[data-plan]").forEach(button => {
             };
             const paymentPage = paymentPages[button.dataset.plan];
             if (paymentPage) {
+                await apiRequest("/api/payments/razorpay/intent", {
+                    method: "POST",
+                    body: JSON.stringify({ plan_id: button.dataset.plan }),
+                    forceAuthRefresh: true
+                });
                 const checkoutUrl = new URL(paymentPage);
                 const accountEmail = window.gyneeAuth?.currentUser?.email;
                 if (accountEmail) checkoutUrl.searchParams.set("email", accountEmail);

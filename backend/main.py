@@ -61,6 +61,8 @@ from services.admin_service import (
     record_admin_login_failure,
     record_page_view,
     record_short,
+    create_payment_intent,
+    user_can_claim_payment,
     reserve_short_slot,
     release_short_slot,
     record_user_seen,
@@ -429,6 +431,18 @@ def create_razorpay_checkout(
         ) from exc
 
 
+@app.post("/api/payments/razorpay/intent")
+def create_razorpay_intent(
+    request: CreatePaymentLinkRequest,
+    user: dict = Depends(require_firebase_user),
+):
+    try:
+        intent_id = create_payment_intent(user["uid"], user.get("email", ""), request.plan_id)
+        return {"success": True, "intent_id": intent_id}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.post("/api/payments/razorpay/webhook")
 async def razorpay_webhook(request: Request):
     secret = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
@@ -460,14 +474,43 @@ async def razorpay_webhook(request: Request):
 
     notes = payment.get("notes") or {}
     note_page_id = notes.get("page_id", "") if isinstance(notes, dict) else ""
+    note_uid = (notes.get("gynee_user_id") or notes.get("user_uid") or "") if isinstance(notes, dict) else ""
     page_id = (payment_link.get("id") or payment.get("invoice_id") or
                payment.get("payment_link_id") or note_page_id)
     from services.admin_service import record_captured_payment
     try:
-        result = record_captured_payment(payment, page_id)
+        result = record_captured_payment(payment, page_id, user_uid=note_uid)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=400, detail="Payment payload was incomplete.") from exc
     return {"success": True, "payment_status": result["status"]}
+
+
+@app.post("/api/payments/razorpay/claim")
+def claim_razorpay_payment(
+    request: dict,
+    user: dict = Depends(require_firebase_user),
+):
+    payment_id = str(request.get("payment_id") or "").strip()
+    try:
+        from services.razorpay_service import fetch_razorpay_payment
+        payment = fetch_razorpay_payment(payment_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        print("Razorpay payment claim lookup failed:", repr(exc))
+        raise HTTPException(status_code=502, detail="Could not verify the Razorpay payment yet.") from exc
+
+    if payment.get("status") != "captured" or not payment.get("captured"):
+        raise HTTPException(status_code=409, detail="Razorpay has not captured this payment.")
+    if not user_can_claim_payment(
+        user["uid"], payment_id, int(payment.get("amount") or 0), payment.get("email") or ""
+    ):
+        raise HTTPException(status_code=403, detail="This payment is not linked to a recent checkout for your Gynee account.")
+    from services.admin_service import record_captured_payment
+    result = record_captured_payment(payment, "", user_uid=user["uid"])
+    if result.get("status") != "captured":
+        raise HTTPException(status_code=409, detail="This payment could not be assigned to your Gynee plan.")
+    return {"success": True, "plan": result.get("plan"), "status": result["status"]}
 
 
 # ============================================================
