@@ -177,7 +177,7 @@ def reserve_short_slot(uid):
         if not user or user["disabled"]:
             raise ValueError("This Gynee account is not enabled.")
         if not user["plan_started_at"] or not user["plan_expires_at"] or user["plan_expires_at"] <= now:
-            raise ValueError("Choose an active Starter or Professional plan to create Shorts.")
+            raise ValueError("Choose an active Basic, Starter or Professional plan to create Shorts.")
         limit = int(user["plan_monthly_limit"] or 0)
         used = db.execute("""
             SELECT COUNT(*) AS n FROM gynee_shorts
@@ -226,14 +226,17 @@ def record_short_for_user(uid, result, topic, duration, visual_mode, reservation
 RAZORPAY_PLAN_PAGES = {
     os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
     os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
+    "amount:19900": ("basic", 19900, 15),
 }
 
 
 def create_payment_intent(uid, email, requested_plan):
-    plan_aliases = {"starter": "standard", "standard": "standard", "professional": "professional"}
+    plan_aliases = {
+        "basic": "basic", "starter": "standard", "standard": "standard", "professional": "professional"
+    }
     plan_name = plan_aliases.get(str(requested_plan or "").lower())
     if not plan_name:
-        raise ValueError("Choose a valid Standard or Professional plan.")
+        raise ValueError("Choose a valid Basic, Starter or Professional plan.")
     plan = next((value for value in RAZORPAY_PLAN_PAGES.values() if value[0] == plan_name), None)
     if not plan:
         raise ValueError("The selected plan is not configured.")

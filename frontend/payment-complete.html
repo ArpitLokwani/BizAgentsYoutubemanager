@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#fffaf6">
   <title>Payment checkout — Gynee Studio</title>
   <link rel="icon" href="/assets/gynee-mark.png">
-  <link rel="stylesheet" href="/home.css?v=1">
+  <link rel="stylesheet" href="/home.css?v=plans-3">
   <style>
     .payment-return { max-width: 700px; margin: 90px auto; padding: 52px; text-align: center; background: #fff; border: 1px solid #eee5dd; border-radius: 18px; }
     .payment-return h1 { margin: 14px 0; font: 800 38px/1.1 Manrope, sans-serif; letter-spacing: -.04em; }
@@ -32,9 +32,9 @@
   </main>
   <script>
     const plans = {
+      basic: "Basic (₹199 for one month)",
       starter: "Starter (₹499 for one month)",
-      professional: "Professional (₹999 for one month)",
-      lifetime: "Lifetime ownership (₹4,999 one-time)"
+      professional: "Professional (₹999 for one month)"
     };
     const params = new URLSearchParams(location.search);
     const plan = params.get("plan");
@@ -61,9 +61,8 @@
       title.textContent = "Payment failed";
       planMessage.textContent = "Your payment was not completed. You can retry the checkout.";
       detailMessage.textContent = detail ? `Razorpay detail: ${detail}` : "No payment was charged for this attempt.";
-      action.href = plan === "professional"
-        ? "https://rzp.io/rzp/ZPyAGpSe"
-        : "https://rzp.io/rzp/S57iCuQ";
+      action.href = plan === "basic" ? "/#pricing" : plan === "professional"
+        ? "https://rzp.io/rzp/ZPyAGpSe" : "https://rzp.io/rzp/S57iCuQ";
       action.innerHTML = "Try payment again <span>↗</span>";
       action.target = "_blank";
       action.rel = "noopener";
@@ -117,7 +116,8 @@
           const result = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(result.detail || "Payment verification is still pending.");
           title.textContent = "Payment confirmed";
-          planMessage.textContent = `${result.plan === "standard" ? "Standard" : "Professional"} plan is active on ${user.email || "your Gynee account"}.`;
+          const planName = { basic: "Basic", standard: "Starter", professional: "Professional" }[result.plan] || "Gynee";
+          planMessage.textContent = `${planName} plan is active on ${user.email || "your Gynee account"}.`;
           detail.textContent = "Your plan and monthly Shorts allowance are now available in Gynee Studio.";
           action.href = "/studio";
         } catch (error) {

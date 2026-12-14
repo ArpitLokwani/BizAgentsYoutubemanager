@@ -2139,10 +2139,6 @@ textarea:focus {
     color: var(--text-primary, #444);
 }
 
-.lifetime-highlight {
-    background: rgba(244, 123, 32, 0.12);
-}
-
 .pricing-divider {
     height: 1px;
     background: var(--border-color, #eee);
@@ -4313,10 +4309,6 @@ textarea:focus {
     font-size: 12px;
     font-weight: 600;
     color: var(--text-primary, #444);
-}
-
-.lifetime-highlight {
-    background: rgba(244, 123, 32, 0.12);
 }
 
 .pricing-divider {
