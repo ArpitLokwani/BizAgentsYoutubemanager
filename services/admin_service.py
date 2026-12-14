@@ -224,10 +224,11 @@ def record_short_for_user(uid, result, topic, duration, visual_mode, reservation
 
 
 RAZORPAY_PLAN_PAGES = {
-    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
+    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 100, 30),
     os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
     "amount:100": ("basic", 100, 15),
     "amount:19900": ("basic", 19900, 15),
+    "amount:49900": ("standard", 49900, 30),
 }
 
 
@@ -280,57 +281,70 @@ def user_can_claim_payment(uid, payment_id, amount, payment_email=""):
         return False
 
 
-def record_captured_payment(payment, page_id, user_uid=""):
+def record_captured_payment(payment, page_id, user_uid="", plan_hint=""):
     payment_id = str(payment.get("id") or "").strip()
     email = str(payment.get("email") or "").strip().lower()
     amount = int(payment.get("amount") or 0)
     currency = str(payment.get("currency") or "").upper()
     captured_at = _now()
+    plan_aliases = {"basic": "basic", "starter": "standard", "standard": "standard", "professional": "professional"}
+    normalized_hint = plan_aliases.get(str(plan_hint or "").strip().lower(), "")
     configured = RAZORPAY_PLAN_PAGES.get(str(page_id or ""))
-    if not configured and currency == "INR":
-        configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values() if plan[1] == amount), None)
-    plan_name, expected_amount, plan_limit = configured if configured else ("", 0, 0)
     status = "captured_unmatched"
     matched_uid = ""
     expires_at = ""
 
     if not payment_id:
         raise ValueError("Captured Razorpay payment has no payment ID.")
+    intent = None
+    user = None
+    with _connect() as db:
+        if user_uid:
+            user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (user_uid,)).fetchone()
+            if user:
+                intent = db.execute("""
+                    SELECT intent_id, uid, email, plan_name FROM gynee_payment_intents
+                    WHERE uid = ? AND status = 'pending' AND amount = ? AND expires_at > ?
+                    ORDER BY created_at DESC LIMIT 1
+                """, (user_uid, amount, captured_at)).fetchone()
+        if not user and email:
+            intent = db.execute("""
+                SELECT intent_id, uid, email, plan_name FROM gynee_payment_intents
+                WHERE status = 'pending' AND amount = ? AND lower(email) = ? AND expires_at > ?
+                ORDER BY created_at DESC LIMIT 1
+            """, (amount, email, captured_at)).fetchone()
+            if intent:
+                user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
+        if not user and email:
+            user = db.execute("SELECT uid, email FROM gynee_users WHERE lower(email) = ? LIMIT 1", (email,)).fetchone()
+        if not user:
+            intents = db.execute("""
+                SELECT intent_id, uid, email, plan_name FROM gynee_payment_intents
+                WHERE status = 'pending' AND amount = ? AND expires_at > ?
+                ORDER BY created_at DESC LIMIT 2
+            """, (amount, captured_at)).fetchall()
+            if len(intents) == 1:
+                intent = intents[0]
+                user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
+
+    if not normalized_hint and intent:
+        normalized_hint = plan_aliases.get(str(intent["plan_name"] or "").lower(), "")
+    if normalized_hint:
+        hinted = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
+                       if plan[0] == normalized_hint and plan[1] == amount), None)
+        if hinted:
+            configured = hinted
+    if not configured and currency == "INR":
+        matching = [plan for plan in RAZORPAY_PLAN_PAGES.values() if plan[1] == amount]
+        configured = matching[0] if len({plan[0] for plan in matching}) == 1 and matching else None
+    plan_name, expected_amount, plan_limit = configured if configured else ("", 0, 0)
+
     if not configured:
-        status = "unrecognized_page"
+        status = "ambiguous_plan" if currency == "INR" and any(plan[1] == amount for plan in RAZORPAY_PLAN_PAGES.values()) else "unrecognized_page"
     elif currency != "INR" or amount != expected_amount:
         status = "amount_mismatch"
     else:
-        intent = None
         with _connect() as db:
-            user = None
-            if user_uid:
-                user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (user_uid,)).fetchone()
-                if user:
-                    intent = db.execute("""
-                        SELECT intent_id, uid, email FROM gynee_payment_intents
-                        WHERE uid = ? AND status = 'pending' AND amount = ? AND expires_at > ?
-                        ORDER BY created_at DESC LIMIT 1
-                    """, (user_uid, amount, captured_at)).fetchone()
-            if not user and email:
-                intent = db.execute("""
-                    SELECT intent_id, uid, email FROM gynee_payment_intents
-                    WHERE status = 'pending' AND amount = ? AND lower(email) = ? AND expires_at > ?
-                    ORDER BY created_at DESC LIMIT 1
-                """, (amount, email, captured_at)).fetchone()
-                if intent:
-                    user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
-            if not user and email:
-                user = db.execute("SELECT uid, email FROM gynee_users WHERE lower(email) = ? LIMIT 1", (email,)).fetchone()
-            if not user:
-                intents = db.execute("""
-                    SELECT intent_id, uid, email FROM gynee_payment_intents
-                    WHERE status = 'pending' AND amount = ? AND expires_at > ?
-                    ORDER BY created_at DESC LIMIT 2
-                """, (amount, captured_at)).fetchall()
-                if len(intents) == 1:
-                    intent = intents[0]
-                    user = db.execute("SELECT uid, email FROM gynee_users WHERE uid = ?", (intent["uid"],)).fetchone()
             if user:
                 matched_uid = user["uid"]
                 status = "captured"

@@ -477,14 +477,17 @@ async def razorpay_webhook(request: Request):
     notes = payment.get("notes") or {}
     note_page_id = notes.get("page_id", "") if isinstance(notes, dict) else ""
     note_uid = (notes.get("gynee_user_id") or notes.get("user_uid") or "") if isinstance(notes, dict) else ""
+    plan_hint = notes.get("plan_id", "") if isinstance(notes, dict) else ""
     link_notes = payment_link.get("notes") or {}
     if not note_uid and isinstance(link_notes, dict):
         note_uid = link_notes.get("gynee_user_id") or link_notes.get("user_uid") or ""
+    if not plan_hint and isinstance(link_notes, dict):
+        plan_hint = link_notes.get("plan_id", "")
     page_id = (payment_link.get("id") or payment.get("invoice_id") or
                payment.get("payment_link_id") or note_page_id)
     from services.admin_service import record_captured_payment
     try:
-        result = record_captured_payment(payment, page_id, user_uid=note_uid)
+        result = record_captured_payment(payment, page_id, user_uid=note_uid, plan_hint=plan_hint)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=400, detail="Payment payload was incomplete.") from exc
     return {"success": True, "payment_status": result["status"]}

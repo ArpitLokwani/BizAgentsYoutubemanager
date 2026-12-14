@@ -1699,7 +1699,6 @@ document.querySelectorAll("[data-plan]").forEach(button => {
         setButtonLoading(button, true, "Preparing secure checkout...");
         try {
             const paymentPages = {
-                starter: "https://rzp.io/rzp/S57iCuQ",
                 professional: "https://rzp.io/rzp/ZPyAGpSe"
             };
             await apiRequest("/api/payments/razorpay/intent", {
