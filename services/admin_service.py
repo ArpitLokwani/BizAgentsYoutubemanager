@@ -409,8 +409,13 @@ def dashboard_data():
             ORDER BY a.created_at DESC LIMIT 200
         """)]
         payments = [dict(row) for row in db.execute("""
-            SELECT payment_id, uid, email, plan_name, amount, currency, status, page_id, captured_at, expires_at
-            FROM gynee_payments ORDER BY captured_at DESC LIMIT 200
+            SELECT p.payment_id, p.uid,
+                   COALESCE(NULLIF(p.email, ''), u.email,
+                            CASE WHEN p.uid != '' THEN 'Gynee account' ELSE '' END) AS email,
+                   p.plan_name, p.amount, p.currency, p.status, p.page_id, p.captured_at, p.expires_at
+            FROM gynee_payments p
+            LEFT JOIN gynee_users u ON u.uid = p.uid
+            ORDER BY p.captured_at DESC LIMIT 200
         """)]
     return {"stats": {"visitors": visitor_count, "page_views": page_views,
                        "users": user_count, "shorts": short_count},
