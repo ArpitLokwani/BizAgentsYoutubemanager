@@ -23,8 +23,8 @@ from services.script_service import generate_script
 from services.video_reference_service import (
     extract_youtube_video_id,
     get_video_reference,
+    analyze_video_reference,
 )
-from services.gemini_video_service import analyze_youtube_video
 
 from services.youtube_service import (
     get_authorization_url,
@@ -278,10 +278,10 @@ def analyze_video_reference(request: VideoReferenceRequest):
         try:
             reference.update(get_video_reference(canonical_url))
         except ValueError:
-            # Gemini can still analyze a public URL when YouTube's optional
-            # oEmbed or captions endpoints are unavailable.
+            # The analyzer can still provide a limited title-based response
+            # when YouTube's optional metadata or captions endpoint fails.
             pass
-        reference["analysis"] = analyze_youtube_video(canonical_url)
+        reference["analysis"] = analyze_video_reference(reference)
         return reference
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -865,8 +865,8 @@ if ($("viralAnalyzeReferenceButton")) {
             $("viralReferenceAnalysis").value = reference.analysis || "";
             $("viralReferenceTranscript").value = reference.transcript || "";
             $("viralReferenceTranscriptStatus").textContent = reference.transcript
-                ? "Gemini analysis and captions are ready. Edit either before continuing."
-                : "Gemini analysis is ready. Captions were unavailable, but you can paste a transcript.";
+                ? "AI analysis from the available captions is ready. Edit either before continuing."
+                : "Analysis is limited to the video details because captions were unavailable. Paste a transcript for a fuller analysis.";
             if (!$("viralTopic").value.trim() && reference.title) {
                 $("viralTopic").value = reference.title;
             }
