@@ -8,6 +8,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from services.razorpay_service import PLANS
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 volume = os.getenv("RAILWAY_VOLUME_MOUNT_PATH")
 data_dir = Path(volume) if volume else BASE_DIR / "data"
@@ -283,11 +285,12 @@ def record_short_for_user(uid, result, topic, duration, visual_mode, reservation
 
 
 RAZORPAY_PLAN_PAGES = {
-    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", 49900, 30),
-    os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", 99900, 60),
-    "amount:19900": ("basic", 19900, 15),
-    "legacy:basic:100": ("basic", 100, 15),
-    "legacy:starter:100": ("standard", 100, 30),
+    "basic": ("basic", PLANS["basic"]["amount"], 15),
+    os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", PLANS["starter"]["amount"], 30),
+    os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", PLANS["professional"]["amount"], 60),
+    # Recognize outstanding full-price links without advertising those prices.
+    "legacy:basic:19900": ("basic", 19900, 15),
+    "legacy:starter:49900": ("standard", 49900, 30),
 }
 
 
@@ -393,6 +396,14 @@ def record_captured_payment(payment, page_id, user_uid="", plan_hint=""):
                        if plan[0] == normalized_hint and plan[1] == amount), None)
         if hinted:
             configured = hinted
+        elif not configured:
+            configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
+                               if plan[0] == normalized_hint), None)
+    if configured and configured[1] != amount:
+        # Older links can carry the same page ID with a previous price.
+        page_plan = configured[0]
+        configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
+                           if plan[0] == page_plan and plan[1] == amount), configured)
     if not configured and currency == "INR":
         matching = [plan for plan in RAZORPAY_PLAN_PAGES.values() if plan[1] == amount]
         configured = matching[0] if len({plan[0] for plan in matching}) == 1 and matching else None

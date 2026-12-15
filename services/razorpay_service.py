@@ -9,8 +9,8 @@ from urllib.request import Request, urlopen
 
 
 PLANS = {
-    "basic": {"amount": 19900, "name": "Basic monthly plan"},
-    "starter": {"amount": 49900, "name": "Starter monthly plan"},
+    "basic": {"amount": 100, "name": "Basic monthly plan"},
+    "starter": {"amount": 200, "name": "Starter monthly plan"},
     "professional": {"amount": 99900, "name": "Professional monthly plan"},
 }
 
