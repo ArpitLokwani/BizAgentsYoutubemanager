@@ -164,7 +164,7 @@ function getVoiceLabel(value) {
 const pageInfo = {
     dashboard: {
         title: "Dashboard",
-        subtitle: "Your AI-powered YouTube publishing workspace."
+        subtitle: "Your videos, channels, and publishing schedule."
     },
 
     create: {
@@ -189,16 +189,38 @@ const pageInfo = {
 
     pricing: {
         title: "Pricing",
-        subtitle: "Choose the right Gynee Studio plan for your needs."
+        subtitle: "Compare monthly plans and choose how many Shorts you want to create."
     }
 };
 
+
+const compactLayout = window.matchMedia("(max-width: 960px)");
+const menuBackdrop = document.querySelector(".menu-backdrop");
+
+function setMenuOpen(open) {
+    const expanded = compactLayout.matches && open;
+    $("studioSidebar").classList.toggle("is-open", expanded);
+    $("openMenu").setAttribute("aria-expanded", String(expanded));
+    document.querySelector(".main-content").inert = expanded;
+    menuBackdrop.hidden = !expanded;
+    if (compactLayout.matches) $(expanded ? "closeMenu" : "openMenu").focus({ preventScroll: true });
+}
+
+$("openMenu").addEventListener("click", () => setMenuOpen(true));
+$("closeMenu").addEventListener("click", () => setMenuOpen(false));
+menuBackdrop.addEventListener("click", () => setMenuOpen(false));
+compactLayout.addEventListener("change", () => setMenuOpen(false));
+document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !menuBackdrop.hidden) setMenuOpen(false);
+});
 
 function navigateTo(page) {
     if (!pageInfo[page]) {
         console.warn("Unknown page:", page);
         return;
     }
+
+    if (!menuBackdrop.hidden) setMenuOpen(false);
 
     document.querySelectorAll(".page").forEach(section => {
         section.classList.remove("active");
@@ -226,10 +248,6 @@ function navigateTo(page) {
 
     if ($("pageSubtitle")) {
         $("pageSubtitle").textContent = pageInfo[page].subtitle;
-    }
-
-    if ($("breadcrumbPage")) {
-        $("breadcrumbPage").textContent = pageInfo[page].title;
     }
 
     if (page === "scheduler") {

@@ -8,7 +8,7 @@
     <title>Gynee Studio | AI YouTube Creator</title>
     <meta name="theme-color" content="#f47721">
 
-    <link rel="stylesheet" href="/style.css?v=plans-8">
+    <link rel="stylesheet" href="/style.css?v=studio-10">
 </head>
 
 <body>
@@ -16,7 +16,7 @@
     <div class="app-layout">
 
         <!-- SIDEBAR -->
-        <aside class="sidebar">
+        <aside class="sidebar" id="studioSidebar" aria-label="Studio navigation">
 
             <div class="brand">
                 <img class="brand-logo" src="/assets/gynee-mark.png" alt="Gynee mark">
@@ -24,6 +24,7 @@
                     <h2>Gynee Studio</h2>
                     <span>BY GYNEEAI</span>
                 </div>
+                <button class="menu-toggle" id="closeMenu" aria-label="Close navigation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </div>
 
             <div class="sidebar-account" id="appAccountPanel">
@@ -44,28 +45,28 @@
             <nav class="navigation">
 
                 <button class="nav-item active" data-page="dashboard">
-                    <span class="nav-icon">▦</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>
                     Dashboard
                 </button>
 
                 <button class="nav-item" data-page="create">
-                    <span class="nav-icon">＋</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM12 8v8M8 12h8"/></svg>
                     Create Short
                 </button>
 
                 <button class="nav-item" data-page="scheduler">
-                    <span class="nav-icon">◷</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 15l2 2 5-4"/></svg>
                     Scheduler
                 </button>
 
                 <button class="nav-item" data-page="viral">
-                    <span class="nav-icon">✦</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3q1 8 8 9-7 1-8 9-1-8-8-9 7-1 8-9ZM19 2v6M16 5h6"/></svg>
                     Make Viral Videos
-                    <span class="nav-tag">NEW</span>
+
                 </button>
 
                 <button class="nav-item" data-page="channels">
-                    <span class="nav-icon">▶</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12q4 0 4 4v6q0 4-4 4H6q-4 0-4-4V9q0-4 4-4ZM10 9l5 3-5 3z"/></svg>
                     YouTube Channels
                 </button>
 
@@ -78,7 +79,7 @@
             <nav class="navigation">
 
                 <button class="nav-item" data-page="pricing">
-                    <span class="nav-icon">₹</span>
+                    <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12M6 9h12M7 4h3a5 5 0 0 1 0 10H7l8 7"/></svg>
                     Pricing
                 </button>
 
@@ -113,6 +114,7 @@
             </div>
 
         </aside>
+        <div class="menu-backdrop" hidden></div>
 
 
         <!-- MAIN CONTENT -->
@@ -121,16 +123,12 @@
             <!-- TOPBAR -->
             <header class="topbar">
 
-                <div>
-
-                    <div class="breadcrumb">
-                        Gynee Studio / <span id="breadcrumbPage">Dashboard</span>
-                    </div>
-
+                <button class="menu-toggle" id="openMenu" aria-label="Open navigation" aria-controls="studioSidebar" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+                <div class="page-heading">
                     <h1 id="pageTitle">Dashboard</h1>
 
                     <p id="pageSubtitle">
-                        Your AI-powered YouTube publishing workspace.
+                        Your videos, channels, and publishing schedule.
                     </p>
 
                 </div>
@@ -142,7 +140,7 @@
                         <span>Checking YouTube...</span>
                     </div>
 
-                    <button class="avatar-button" id="topAvatar">A</button>
+                    <button class="avatar-button" id="topAvatar" data-go="channels" aria-label="Manage YouTube channels">A</button>
 
                 </div>
 
@@ -158,31 +156,15 @@
                 <div class="welcome-card">
 
                     <div>
-
-                        <span class="eyebrow">BY GYNEEAI</span>
-
-                        <h2>Create. Automate. Publish.</h2>
-
-                        <p>Your AI YouTube Creator — from idea to published video.</p>
-
-                        <div class="brand-capabilities" aria-label="AI Shorts, AI Voice, AI Video, Auto Publishing">
-                            <span>AI Shorts</span><span>AI Voice</span><span>AI Video</span><span>Auto Publishing</span>
+                        <h2>From idea to <span>YouTube Short</span></h2>
+                        <p>Write a script, add a voice, and choose when to publish.</p>
+                        <div class="welcome-actions">
+                            <button class="primary-button" data-go="create"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM12 8v8M8 12h8"/></svg>Create a Short</button>
+                            <button class="secondary-button" data-go="scheduler"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 15l2 2 5-4"/></svg>Schedule videos</button>
                         </div>
-
-                        <button class="primary-button" data-go="scheduler">
-                            Create Automation <span>→</span>
-                        </button>
-
                     </div>
-
-                    <div class="welcome-art">
-                        <div class="art-circle">▶</div>
-                        <div class="art-spark spark-one">✦</div>
-                        <div class="art-spark spark-two">✧</div>
-                    </div>
-
+                    <img class="welcome-art" src="/assets/studio-preview.svg" alt="">
                 </div>
-
 
                 <!-- STATISTICS -->
 
@@ -192,7 +174,7 @@
 
                         <div class="stat-top">
                             <span>Active Automations</span>
-                            <span class="stat-icon orange">◷</span>
+                            <span class="stat-icon orange"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2"/></svg></span>
                         </div>
 
                         <h2 id="statActive">0</h2>
@@ -206,7 +188,7 @@
 
                         <div class="stat-top">
                             <span>Videos Published</span>
-                            <span class="stat-icon green">▶</span>
+                            <span class="stat-icon green"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM10 8.5l5 3.5-5 3.5Z"/></svg></span>
                         </div>
 
                         <h2 id="statPublished">0</h2>
@@ -220,7 +202,7 @@
 
                         <div class="stat-top">
                             <span>Connected Channels</span>
-                            <span class="stat-icon purple">◎</span>
+                            <span class="stat-icon purple"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12q4 0 4 4v6q0 4-4 4H6q-4 0-4-4V9q0-4 4-4ZM10 9l5 3-5 3z"/></svg></span>
                         </div>
 
                         <h2 id="statChannels">0</h2>
@@ -234,7 +216,7 @@
 
                         <div class="stat-top">
                             <span>Upcoming Videos</span>
-                            <span class="stat-icon blue">▣</span>
+                            <span class="stat-icon blue"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 15l2 2 5-4"/></svg></span>
                         </div>
 
                         <h2 id="statUpcoming">0</h2>
@@ -252,7 +234,7 @@
 
                     <div>
                         <h2>Quick actions</h2>
-                        <p>Choose what you want to do next.</p>
+                        <p>Start a new video or manage your channel.</p>
                     </div>
 
                 </div>
@@ -262,7 +244,7 @@
 
                     <button class="quick-card" data-go="create">
 
-                        <div class="quick-icon orange-bg">＋</div>
+                        <div class="quick-icon orange-bg"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3ZM12 8v8M8 12h8"/></svg></div>
 
                         <strong>Create a Short</strong>
 
@@ -275,7 +257,7 @@
 
                     <button class="quick-card" data-go="scheduler">
 
-                        <div class="quick-icon purple-bg">◷</div>
+                        <div class="quick-icon purple-bg"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 15l2 2 5-4"/></svg></div>
 
                         <strong>Automate Publishing</strong>
 
@@ -288,7 +270,7 @@
 
                     <button class="quick-card" data-go="channels">
 
-                        <div class="quick-icon red-bg">▶</div>
+                        <div class="quick-icon red-bg"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h12q4 0 4 4v6q0 4-4 4H6q-4 0-4-4V9q0-4 4-4ZM10 9l5 3-5 3z"/></svg></div>
 
                         <strong>Manage Channels</strong>
 
@@ -782,6 +764,7 @@
                             <li>Pick the language, duration, visuals, and voice.</li>
                         </ul>
                     </aside>
+        <div class="menu-backdrop" hidden></div>
 
                 </div>
 
@@ -1237,20 +1220,10 @@
 
             <section class="page" id="page-pricing">
 
-                <div class="pricing-header">
-                    <span class="pricing-eyebrow">SIMPLE & TRANSPARENT PRICING</span>
-                    <h1>Choose Your Growth Plan</h1>
-                    <p>
-                        Create, automate and grow your YouTube channels with
-                        the power of AI. Choose a plan that fits your goals.
-                    </p>
-                </div>
-
                 <div class="pricing-grid">
 
                     <!-- BASIC PLAN -->
                     <div class="pricing-card">
-                        <div class="pricing-plan-tag">BEST VALUE</div>
                         <h2 class="pricing-plan-name">BASIC</h2>
                         <div class="pricing-price">₹199 <span>/ month</span></div>
                         <p class="pricing-description">A simple start for your next idea.</p>
@@ -1272,7 +1245,6 @@
                     <!-- STARTER PLAN -->
                     <div class="pricing-card pricing-featured">
 
-                        <div class="pricing-plan-tag">BEST FOR STARTING</div>
                         <div class="pricing-popular">MOST POPULAR</div>
                         <h2 class="pricing-plan-name">STARTER</h2>
 
@@ -1307,7 +1279,7 @@
                         </ul>
 
                         <button class="pricing-button" data-plan="starter">
-                            Get Started
+                            Choose Starter
                         </button>
 
                     </div>
@@ -1359,7 +1331,7 @@
                 </div>
 
                 <div class="pricing-note">
-                    <strong>Important information:</strong>
+                    <strong>About billing</strong>
                     Your selected plan's fixed price is sent to Razorpay. After
                     checkout, Razorpay returns you to Gynee Studio. Monthly plans
                     include the stated video and channel limits.
@@ -1383,7 +1355,7 @@
 
     <script type="module" src="/firebase-auth.js?v=6"></script>
     <script src="/analytics.js?v=1"></script>
-    <script src="/app.js?v=local-video-1"></script>
+    <script src="/app.js?v=studio-10"></script>
 
 </body>
 
