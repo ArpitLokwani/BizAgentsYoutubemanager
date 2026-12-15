@@ -1,11 +1,14 @@
-
+import signal
 import subprocess
+import threading
 from pathlib import Path
 
 from services.ffmpeg_utils import get_ffmpeg_executable
 
 
 ALLOWED_DURATIONS = {10, 15, 25}
+# Manual and scheduled jobs share the same container memory budget.
+_render_lock = threading.Lock()
 
 
 def create_video(
@@ -56,22 +59,18 @@ def create_video(
 
     scene_duration = duration / len(media_paths)
 
-    command = [get_ffmpeg_executable(), "-y"]
+    command = [
+        get_ffmpeg_executable(), "-y", "-nostdin", "-hide_banner", "-loglevel", "error",
+        "-filter_complex_threads", "1",
+    ]
 
     # --------------------------------------------------
     # SCENE INPUTS
     # --------------------------------------------------
 
+    # zoompan generates the whole scene from one decoded image.
     for media_path in media_paths:
-        if video_paths:
-            command.extend(["-i", media_path])
-        else:
-            command.extend([
-                "-loop", "1",
-                "-framerate", "1",
-                "-t", str(scene_duration),
-                "-i", media_path,
-            ])
+        command.extend(["-threads", "1", "-i", media_path])
 
     # --------------------------------------------------
     # AUDIO INPUT
@@ -106,18 +105,21 @@ def create_video(
                 "setpts=PTS-STARTPTS"
             )
         else:
-            frame_count = int(scene_duration * 30)
+            # Divide the timeline at frame boundaries without losing the remainder.
+            total_frames = duration * 30
+            frame_count = ((index + 1) * total_frames // len(media_paths)
+                           - index * total_frames // len(media_paths))
             scene_filter = (
                 f"[{index}:v]"
                 "scale=1080:1920:"
                 "force_original_aspect_ratio=increase,"
                 "crop=1080:1920,"
-                f"zoompan=z='min(zoom+0.0005,1.08)':"
+                "format=yuv420p,"
+                "zoompan=z='min(zoom+0.0005,1.08)':"
                 "x='iw/2-(iw/zoom/2)':"
                 "y='ih/2-(ih/zoom/2)':"
                 f"d={frame_count}:s=1080x1920:fps=30,"
                 "setsar=1,"
-                f"trim=duration={clip_duration},"
                 "setpts=PTS-STARTPTS"
             )
 
@@ -165,7 +167,9 @@ def create_video(
         "-t", str(duration),
 
         "-c:v", "libx264",
+        "-threads:v", "2",
         "-preset", "veryfast",
+        "-tune", "zerolatency",
         "-crf", "23",
         "-pix_fmt", "yuv420p",
         "-r", "30",
@@ -189,16 +193,18 @@ def create_video(
     print(" ".join(command))
     print("============================")
 
-    result = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-    )
+    with _render_lock:
+        result = subprocess.run(command, capture_output=True, text=True)
 
     if result.returncode != 0:
-        raise RuntimeError(
-            "FFmpeg failed:\n" + result.stderr
-        )
+        if result.returncode < 0:
+            reason = f"terminated by {signal.Signals(-result.returncode).name}"
+            if result.returncode == -signal.SIGKILL:
+                reason += ". Check the service memory limit and deployment logs"
+        else:
+            reason = f"exit code {result.returncode}"
+        detail = result.stderr.strip()[-1500:]
+        raise RuntimeError(f"FFmpeg failed ({reason})" + (f": {detail}" if detail else "."))
 
     output_file = Path(output_path)
 
