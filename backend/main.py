@@ -55,6 +55,9 @@ from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
 from services.admin_service import (
     account_plan_label,
+    check_short_slot,
+    free_video_available,
+    SubscriptionRequired,
     dashboard_data,
     admin_login_limited,
     clear_admin_login_failures,
@@ -322,7 +325,10 @@ def record_site_visit(request: VisitorEventRequest):
 
 @app.post("/api/account/session")
 def register_account_session(user: dict = Depends(require_firebase_user)):
-    return {"success": True, "uid": user["uid"], "plan": account_plan_label(user["uid"])}
+    uid = user["uid"]
+    plan = account_plan_label(uid)
+    return {"success": True, "uid": uid, "plan": plan,
+            "free_video_available": plan == "Free" and free_video_available(uid)}
 
 
 def _admin_session_key():
@@ -561,11 +567,21 @@ def analyze_video_reference(request: VideoReferenceRequest):
         ) from exc
 
 
+def _check_video_access(uid):
+    try:
+        check_short_slot(uid)
+    except SubscriptionRequired as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
 @app.post("/api/prepare-short")
 def prepare_short(request: PrepareShortRequest, user: dict = Depends(require_firebase_user)):
     validate_duration(request.duration)
     if not request.topic.strip():
         raise HTTPException(status_code=400, detail="Topic is required.")
+    _check_video_access(user["uid"])
     try:
         script = generate_script(
             topic=request.topic.strip(),
@@ -611,7 +627,7 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
             visual_mode=request.visual_mode,
         )
 
-        if not isinstance(result, dict):
+        if not isinstance(result, dict) or not result.get("video_url"):
 
             raise ValueError(
                 "Video generation returned an invalid response."
@@ -654,20 +670,15 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
 
         result["duration"] = request.duration
 
-        try:
-            record_short(user, result, request, reservation_id)
-            reservation_id = None
-        except Exception as analytics_error:
-            print("Short analytics write failed:", repr(analytics_error))
-
+        result["free_video_used"] = record_short(user, result, request, reservation_id)
+        reservation_id = None
         return result
 
     except HTTPException:
         raise
-
+    except SubscriptionRequired as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
     except ValueError as e:
-        if reservation_id:
-            release_short_slot(reservation_id)
         raise HTTPException(status_code=403, detail=str(e)) from e
 
     except Exception as e:
@@ -678,8 +689,6 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
 
         print(f"Exception type: {type(e).__name__}")
         print(f"Exception     : {repr(e)}")
-        if reservation_id:
-            release_short_slot(reservation_id)
 
         print("================================================")
 
@@ -687,6 +696,10 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
             status_code=500,
             detail=str(e),
         )
+    finally:
+        if reservation_id:
+            release_short_slot(reservation_id)
+
 
 
 # ============================================================
@@ -1211,6 +1224,7 @@ def scheduler_create(request: ScheduleShortRequest, user: dict = Depends(require
             detail="Scheduled date and time are required.",
         )
 
+    _check_video_access(user["uid"])
     try:
 
         job = create_scheduled_job(
@@ -1375,6 +1389,7 @@ def create_automation(request: CreateAutomationRequest, user: dict = Depends(req
             detail="Connect your YouTube account before creating an automation.",
         )
 
+    _check_video_access(user["uid"])
     try:
 
         job = create_scheduled_job(

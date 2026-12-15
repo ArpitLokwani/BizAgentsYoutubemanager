@@ -66,12 +66,28 @@ async function apiRequest(url, options = {}) {
     }
 
     if (!response.ok) {
+        if (response.status === 402) {
+            showFreeVideoUsed();
+            navigateTo("pricing");
+            throw new Error(data.detail || "Choose a subscription to create more videos.");
+        }
         throw new Error(
             data.detail || data.message || `Request failed (${response.status})`
         );
     }
 
     return data;
+}
+
+function showFreeVideoUsed() {
+    $("appAccountPlan").textContent = "Free video used";
+    $("appAccountPlan").hidden = false;
+}
+
+function updateFreeVideoPrompt(cardId, result) {
+    const prompt = $(cardId).querySelector('[data-go="pricing"]');
+    prompt.classList.toggle("hidden", !result.free_video_used);
+    if (result.free_video_used) showFreeVideoUsed();
 }
 
 function setButtonLoading(button, loading, loadingText = "Please wait...") {
@@ -786,6 +802,7 @@ if ($("shortForm")) {
                 })
             });
 
+            updateFreeVideoPrompt("resultCard", result);
             currentShort = result;
 
             clearInterval(progressInterval);
@@ -807,7 +824,7 @@ if ($("shortForm")) {
             $("errorCard").classList.remove("hidden");
             $("errorMessage").textContent = error.message;
 
-            showToast("Video generation failed.", "error");
+            showToast(error.message, "error");
 
         } finally {
             $("generateButton").disabled = false;
@@ -991,6 +1008,7 @@ if ($("viralShortForm")) {
                 })
             });
 
+            updateFreeVideoPrompt("viralResultCard", result);
             clearInterval(viralProgressInterval);
             $("viralProgressFill").style.width = "100%";
             $("viralProgressPercent").textContent = "100%";
@@ -1011,7 +1029,7 @@ if ($("viralShortForm")) {
             $("viralProgressCard").classList.add("hidden");
             $("viralErrorCard").classList.remove("hidden");
             $("viralErrorMessage").textContent = error.message;
-            showToast("Video generation failed.", "error");
+            showToast(error.message, "error");
         } finally {
             generateButton.disabled = false;
             $("viralGenerateText").textContent = preparedViralShort ? "Create Video" : "Prepare Script & Metadata";

@@ -17,5 +17,12 @@ Attaching a new volume does not copy files from the old container.
 The backend does not use `FIREBASE_SERVICE_ACCOUNT_JSON`. Firebase sign-in
 and existing browser profile storage remain separate from admin storage.
 
-Run the storage test from the repository root with
-`python -m unittest discover -s tests -p test_admin_storage.py`.
+Each signed-in account without an active plan may create its first video free.
+The verified Firebase UID identifies the account across devices and channels.
+Manual and scheduled generation share the allowance. A completed video counts
+even if YouTube upload later fails. Failed generation releases the reservation.
+An existing video history prevents a second free video after a plan expires.
+Keep this database on the same persistent volume to retain usage across deploys.
+
+Run the storage and quota tests from the repository root with
+`python -m unittest discover -s tests` after installing requirements.txt.

@@ -126,12 +126,16 @@ onAuthStateChanged(auth, async (user) => {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.detail || "Could not sync Gynee account activity.");
     }
-    const { plan } = await response.json();
+    const { plan, free_video_available: freeAvailable } = await response.json();
     if (auth.currentUser !== user) return;
     if (!plan) throw new Error("Missing account plan");
     badge.textContent = plan;
     badge.hidden = false;
-    accountStatus.hidden = profileSaved;
+    if (profileSaved && plan === "Free" && typeof freeAvailable === "boolean") {
+      accountStatus.textContent = freeAvailable ? "1 free video available" : "Free video used";
+    } else {
+      accountStatus.hidden = profileSaved;
+    }
   } catch (error) {
     if (auth.currentUser !== user) return;
     accountStatus.textContent = "Plan unavailable";

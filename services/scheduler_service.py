@@ -54,15 +54,33 @@ def get_connection():
     return connection
 
 
-def _record_job_short(job, result):
-    owner_uid = job.get("owner_uid") or ""
+def _generate_job_video(job):
+    owner_uid = job.get("owner_uid")
     if not owner_uid:
-        return
+        raise ValueError("Sign in and recreate this schedule to link it to your account.")
     reservation = reserve_short_slot(owner_uid)
     try:
+        result = create_short(
+            topic=job["topic"],
+            language=job["language"],
+            duration=job["duration"],
+            voice_preset=job.get("voice_preset") or "female_soft",
+        )
+
+        video_url = result.get(
+            "video_url"
+        )
+
+        if not video_url:
+
+            raise RuntimeError(
+                "Short generation completed but no video_url was returned."
+            )
+
         record_short_for_user(
             owner_uid, result, job["topic"], job["duration"], "scheduled", reservation
         )
+        return video_url
     except Exception:
         release_short_slot(reservation)
         raise
@@ -406,24 +424,7 @@ def process_job(job_id: str):
             f"{job['topic']}"
         )
 
-        result = create_short(
-            topic=job["topic"],
-            language=job["language"],
-            duration=job["duration"],
-            voice_preset=job.get("voice_preset") or "female_soft",
-        )
-
-        video_url = result.get(
-            "video_url"
-        )
-
-        if not video_url:
-
-            raise RuntimeError(
-                "Short generation completed but no video_url was returned."
-            )
-
-        _record_job_short(job, result)
+        video_url = _generate_job_video(job)
 
         print(
             f"[Scheduler] Video generated: "
@@ -847,24 +848,7 @@ def process_claimed_job(job_id: str):
             f"[Scheduler] Generating: {job['topic']}"
         )
 
-        result = create_short(
-            topic=job["topic"],
-            language=job["language"],
-            duration=job["duration"],
-            voice_preset=job.get("voice_preset") or "female_soft",
-        )
-
-        video_url = result.get(
-            "video_url"
-        )
-
-        if not video_url:
-
-            raise RuntimeError(
-                "Short generation completed but no video_url was returned."
-            )
-
-        _record_job_short(job, result)
+        video_url = _generate_job_video(job)
 
         # ----------------------------------------------------
         # YOUTUBE CONNECTION

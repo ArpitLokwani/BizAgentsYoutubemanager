@@ -110,9 +110,12 @@ def init_database():
                 uid TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+            CREATE INDEX IF NOT EXISTS gynee_shorts_uid_created_idx ON gynee_shorts(uid, created_at);
             CREATE INDEX IF NOT EXISTS gynee_shorts_created_idx ON gynee_shorts(created_at DESC);
             CREATE INDEX IF NOT EXISTS gynee_activity_created_idx ON gynee_activity(created_at DESC);
         """)
+        if "is_free" not in {row[1] for row in db.execute("PRAGMA table_info(gynee_shorts)")}:
+            db.execute("ALTER TABLE gynee_shorts ADD COLUMN is_free INTEGER NOT NULL DEFAULT 0")
         columns = {row[1] for row in db.execute("PRAGMA table_info(gynee_users)")}
         migrations = {
             "plan_name": "TEXT NOT NULL DEFAULT 'free'",
@@ -167,7 +170,7 @@ def record_activity(user, action, detail=""):
                    (user["uid"], action[:80], detail[:300], _now()))
 
 
-def record_short(user, result, request, reservation_id=None):
+def record_short(user, result, request, reservation_id):
     return record_short_for_user(
         user["uid"], result, request.topic, request.duration, request.visual_mode, reservation_id
     )
@@ -186,30 +189,61 @@ def account_plan_label(uid):
     return "Starter" if plan == "standard" else plan.capitalize()
 
 
+class SubscriptionRequired(ValueError):
+    pass
+
+
+def _has_created_video(db, uid):
+    return bool(db.execute("""
+        SELECT 1 FROM gynee_users WHERE uid = ? AND
+        (total_shorts > 0 OR EXISTS (SELECT 1 FROM gynee_shorts WHERE uid = ?))
+    """, (uid, uid)).fetchone())
+
+
+def free_video_available(uid):
+    with _connect() as db:
+        return not _has_created_video(db, uid)
+
+
+def _check_slot(db, uid, now):
+    user = db.execute("SELECT * FROM gynee_users WHERE uid = ?", (uid,)).fetchone()
+    if not user or user["disabled"]:
+        raise ValueError("This Gynee account is not enabled.")
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+    reserved = db.execute("""
+        SELECT COUNT(*) FROM gynee_short_reservations WHERE uid = ? AND created_at >= ?
+    """, (uid, cutoff)).fetchone()[0]
+    if not (user["plan_started_at"] and user["plan_started_at"] <= now < (user["plan_expires_at"] or "")):
+        if _has_created_video(db, uid):
+            raise SubscriptionRequired("You've created your first video. Choose a subscription to create more.")
+        if reserved:
+            raise ValueError("Your first video is already being created. Please wait for it to finish.")
+        return True
+
+    limit = int(user["plan_monthly_limit"] or 0)
+    used = db.execute("""
+        SELECT COUNT(*) FROM gynee_shorts
+        WHERE uid = ? AND is_free = 0 AND created_at >= ? AND created_at < ?
+    """, (uid, user["plan_started_at"], user["plan_expires_at"])).fetchone()[0]
+    if used + reserved >= limit:
+        raise ValueError(f"Your plan includes {limit} Shorts per billing period. Upgrade or renew to create more.")
+    return False
+
+
+def check_short_slot(uid):
+    # This preview does not claim a slot. Generation checks again under a write lock.
+    with _connect() as db:
+        _check_slot(db, uid, _now())
+
+
 def reserve_short_slot(uid):
-    now = _now()
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        user = db.execute("""
-            SELECT plan_name, plan_started_at, plan_expires_at, plan_monthly_limit, disabled
-            FROM gynee_users WHERE uid = ?
-        """, (uid,)).fetchone()
-        if not user or user["disabled"]:
-            raise ValueError("This Gynee account is not enabled.")
-        if not user["plan_started_at"] or not user["plan_expires_at"] or user["plan_expires_at"] <= now:
-            raise ValueError("Choose an active Basic, Starter or Professional plan to create Shorts.")
-        limit = int(user["plan_monthly_limit"] or 0)
-        used = db.execute("""
-            SELECT COUNT(*) AS n FROM gynee_shorts
-            WHERE uid = ? AND created_at >= ? AND created_at < ?
-        """, (uid, user["plan_started_at"], user["plan_expires_at"])).fetchone()["n"]
-        db.execute("DELETE FROM gynee_short_reservations WHERE created_at < ?",
-                   ((datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"),))
-        reserved = db.execute("SELECT COUNT(*) AS n FROM gynee_short_reservations WHERE uid = ? AND created_at >= ?",
-                              (uid, (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds"))).fetchone()["n"]
-        if used + reserved >= limit:
-            raise ValueError(f"Your {user['plan_name'].title()} plan includes {limit} Shorts per billing period. Upgrade or renew to create more.")
-        reservation_id = uuid.uuid4().hex
+        now = _now()
+        is_free = _check_slot(db, uid, now)
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+        db.execute("DELETE FROM gynee_short_reservations WHERE created_at < ?", (cutoff,))
+        reservation_id = ("free-" if is_free else "") + uuid.uuid4().hex
         db.execute("INSERT INTO gynee_short_reservations(reservation_id, uid, created_at) VALUES (?, ?, ?)",
                    (reservation_id, uid, now))
     return reservation_id
@@ -222,25 +256,30 @@ def release_short_slot(reservation_id):
         db.execute("DELETE FROM gynee_short_reservations WHERE reservation_id = ?", (reservation_id,))
 
 
-def record_short_for_user(uid, result, topic, duration, visual_mode, reservation_id=None):
+def record_short_for_user(uid, result, topic, duration, visual_mode, reservation_id):
     now = _now()
     with _connect() as db:
         db.execute("BEGIN IMMEDIATE")
         user = db.execute("SELECT email, name FROM gynee_users WHERE uid = ?", (uid,)).fetchone()
         if not user:
             raise ValueError("Gynee user account was not found while saving the Short.")
+        if not reservation_id or not db.execute(
+            "DELETE FROM gynee_short_reservations WHERE reservation_id = ? AND uid = ?", (reservation_id, uid)
+        ).rowcount:
+            raise ValueError("This video reservation is no longer valid.")
+        is_free = reservation_id.startswith("free-")
+        if is_free and _has_created_video(db, uid):
+            raise SubscriptionRequired("Choose a subscription to create more videos.")
         db.execute("""
-            INSERT INTO gynee_shorts(job_id, uid, email, name, topic, duration, visual_mode, video_url, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO gynee_shorts(job_id, uid, email, name, topic, duration, visual_mode, video_url, created_at, is_free)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (str(result.get("job_id", "")), uid, user["email"], user["name"],
               topic.strip()[:300], duration, visual_mode,
-              str(result.get("video_url", ""))[:500], now))
+              str(result.get("video_url", ""))[:500], now, is_free))
         db.execute("UPDATE gynee_users SET total_shorts = total_shorts + 1 WHERE uid = ?", (uid,))
         db.execute("INSERT INTO gynee_activity(uid, action, detail, created_at) VALUES (?, ?, ?, ?)",
                    (uid, "short_created", topic.strip()[:300], now))
-        if reservation_id:
-            db.execute("DELETE FROM gynee_short_reservations WHERE reservation_id = ? AND uid = ?",
-                       (reservation_id, uid))
+    return is_free
 
 
 RAZORPAY_PLAN_PAGES = {
@@ -413,7 +452,7 @@ def dashboard_data():
         users = [dict(row) for row in db.execute("""
             SELECT u.uid, u.email, u.name, u.first_seen, u.last_seen, u.total_shorts, u.disabled,
                    u.plan_name, u.plan_started_at, u.plan_expires_at, u.plan_monthly_limit,
-                   (SELECT COUNT(*) FROM gynee_shorts s WHERE s.uid = u.uid
+                   (SELECT COUNT(*) FROM gynee_shorts s WHERE s.uid = u.uid AND s.is_free = 0
                     AND u.plan_started_at IS NOT NULL AND s.created_at >= u.plan_started_at
                     AND s.created_at < COALESCE(u.plan_expires_at, '')) AS plan_shorts_used
             FROM gynee_users u ORDER BY u.last_seen DESC LIMIT 500
