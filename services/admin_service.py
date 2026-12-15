@@ -288,9 +288,6 @@ RAZORPAY_PLAN_PAGES = {
     "basic": ("basic", PLANS["basic"]["amount"], 15),
     os.getenv("RAZORPAY_STARTER_PAGE_ID", "pl_UBsNEWJJvZex76"): ("standard", PLANS["starter"]["amount"], 30),
     os.getenv("RAZORPAY_PROFESSIONAL_PAGE_ID", "pl_UBtiGCCHKv3zGM"): ("professional", PLANS["professional"]["amount"], 60),
-    # Recognize outstanding full-price links without advertising those prices.
-    "legacy:basic:19900": ("basic", 19900, 15),
-    "legacy:starter:49900": ("standard", 49900, 30),
 }
 
 
@@ -391,19 +388,9 @@ def record_captured_payment(payment, page_id, user_uid="", plan_hint=""):
 
     if not normalized_hint and intent:
         normalized_hint = plan_aliases.get(str(intent["plan_name"] or "").lower(), "")
-    if normalized_hint:
-        hinted = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
-                       if plan[0] == normalized_hint and plan[1] == amount), None)
-        if hinted:
-            configured = hinted
-        elif not configured:
-            configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
-                               if plan[0] == normalized_hint), None)
-    if configured and configured[1] != amount:
-        # Older links can carry the same page ID with a previous price.
-        page_plan = configured[0]
+    if normalized_hint and not configured:
         configured = next((plan for plan in RAZORPAY_PLAN_PAGES.values()
-                           if plan[0] == page_plan and plan[1] == amount), configured)
+                           if plan[0] == normalized_hint), None)
     if not configured and currency == "INR":
         matching = [plan for plan in RAZORPAY_PLAN_PAGES.values() if plan[1] == amount]
         configured = matching[0] if len({plan[0] for plan in matching}) == 1 and matching else None
