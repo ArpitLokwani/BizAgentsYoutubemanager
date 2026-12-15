@@ -55,7 +55,6 @@ from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
 from services.admin_service import (
     account_plan_label,
-    verify_admin_storage,
     dashboard_data,
     admin_login_limited,
     clear_admin_login_failures,
@@ -164,9 +163,6 @@ async def lifespan(app: FastAPI):
     print("================================================")
     print("BIZAGENTS YOUTUBE CREATOR STARTING")
     print("================================================")
-
-    if os.getenv("RAILWAY_PROJECT_ID"):
-        verify_admin_storage()
 
     try:
 

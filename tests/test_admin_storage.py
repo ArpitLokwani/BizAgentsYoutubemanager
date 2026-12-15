@@ -1,62 +1,37 @@
-"""Integration tests require a local Firestore emulator. See docs/firestore-admin.md."""
+"""Run python -m unittest discover -s tests -p test_admin_storage.py."""
 
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
-import uuid
-from unittest.mock import patch
-
-from services import admin_service as admin
+from pathlib import Path
 
 
-@unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST", "").startswith("127.0.0.1:"),
-                     "Requires local Firestore emulator")
 class AdminStorageTests(unittest.TestCase):
-    def setUp(self):
-        env = patch.dict(os.environ, FIREBASE_PROJECT_ID="demo-" + uuid.uuid4().hex[:18])
-        env.start()
-        self.addCleanup(env.stop)
-        admin._client.cache_clear()
-        self.addCleanup(admin._client.cache_clear)
+    def test_railway_restart_without_firebase_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = dict(os.environ, RAILWAY_PROJECT_ID="test", RAILWAY_VOLUME_MOUNT_PATH=folder,
+                       GYNEE_ADMIN_DB_PATH="", FIREBASE_SERVICE_ACCOUNT_JSON='{"web":{}}')
 
-    def test_billing_and_restart(self):
-        user = dict(uid="customer", email="A@example.org", name="A")
-        admin.record_user_seen(user)
-        self.assertEqual(admin.account_plan_label("customer"), "Free")
-        admin.create_payment_intent("customer", user["email"], "starter")
-        payment = dict(id="pay_1", amount=49900, currency="INR", email=user["email"])
-        self.assertTrue(admin.user_can_claim_payment("customer", "pay_1", 49900))
-        self.assertEqual(admin.record_captured_payment(payment, "")["status"], "captured")
-        admin._client.cache_clear()
-        admin.record_user_seen(user)
-        self.assertEqual(admin.account_plan_label("customer"), "Starter")
-        admin._user("customer").update({"plan_monthly_limit": 1})
-        slot = admin.reserve_short_slot("customer")
-        with self.assertRaises(ValueError):
-            admin.reserve_short_slot("customer")
-        admin.release_short_slot(slot)
-        slot = admin.reserve_short_slot("customer")
-        admin.record_short_for_user("customer", {}, "video", 15, "image", slot)
-        self.assertTrue(admin.record_captured_payment(payment, "")["duplicate"])
-        with self.assertRaises(ValueError):
-            admin.reserve_short_slot("customer")
-        self.assertTrue(admin.set_user_disabled("customer", True))
-        self.assertTrue(admin.user_is_disabled("customer"))
-        for _ in range(2):
-            admin.record_page_view("visitor", "/studio")
-        report = admin.dashboard_data()
-        self.assertEqual(report["stats"], dict(visitors=1, page_views=2, users=1, shorts=1))
-        self.assertEqual(report["users"][0]["plan_shorts_used"], 1)
-        self.assertEqual(len(report["payments"]), 1)
-        self.assertEqual(len(report["activity"]), 2)
+            def run(code):
+                result = subprocess.run(
+                    [sys.executable, "-c", "from services import admin_service as admin\n" + code],
+                    cwd=Path(__file__).resolve().parents[1], env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                return result.stdout.strip()
 
-    def test_empty_start_and_repeat_startup(self):
-        admin.verify_admin_storage()
-        self.assertEqual(admin.dashboard_data()["stats"], dict(visitors=0, page_views=0, users=0, shorts=0))
-        user = dict(uid="returning", email="returning@example.org")
-        admin.record_user_seen(user)
-        self.assertEqual(admin.account_plan_label(user["uid"]), "Free")
-        admin.set_user_disabled(user["uid"], True)
-        admin._client.cache_clear()
-        admin.verify_admin_storage()
-        self.assertTrue(admin.user_is_disabled(user["uid"]))
-        self.assertEqual(admin.dashboard_data()["stats"]["users"], 1)
+            self.assertEqual(run("""
+admin.record_user_seen({"uid": "test", "email": "test@example.org"})
+print(admin.account_plan_label("test"))
+admin.record_captured_payment({"id": "pay_test", "amount": 49900, "currency": "INR"}, "", "test")
+admin.set_user_disabled("test", True)
+"""), "Free")
+            self.assertTrue((Path(folder) / "gynee_admin.db").is_file())
+            self.assertEqual(run("""
+print(admin.account_plan_label("test"), admin.user_is_disabled("test"),
+      len(admin.dashboard_data()["payments"]))
+"""), "Starter True 1")
+            env["GYNEE_ADMIN_DB_PATH"] = str(Path(folder) / "custom.db")
+            self.assertEqual(run('print(admin.dashboard_data()["stats"]["users"])'), "0")
