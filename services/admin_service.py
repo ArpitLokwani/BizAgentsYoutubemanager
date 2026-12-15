@@ -166,6 +166,19 @@ def record_short(user, result, request, reservation_id=None):
     )
 
 
+def account_plan_label(uid):
+    now = _now()
+    with _connect() as db:
+        row = db.execute("""
+            SELECT plan_name FROM gynee_users
+            WHERE uid = ? AND plan_started_at <= ? AND plan_expires_at > ?
+        """, (uid, now, now)).fetchone()
+    if not row or not row["plan_name"]:
+        return "Free"
+    plan = row["plan_name"].lower()
+    return "Starter" if plan == "standard" else plan.capitalize()
+
+
 def reserve_short_slot(uid):
     now = _now()
     with _connect() as db:

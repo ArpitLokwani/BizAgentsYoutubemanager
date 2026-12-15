@@ -4679,3 +4679,23 @@ body {
         width: 100%;
     }
 }
+
+.account-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+#accountPlanBadge {
+  margin: 0;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #eaf0ff;
+  color: #1947b8;
+  font-weight: 600;
+}
+
+#appAccountPanel [hidden] {
+  display: none;
+}

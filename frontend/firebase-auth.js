@@ -87,6 +87,9 @@ onAuthStateChanged(auth, async (user) => {
   const accountStatus = document.getElementById("appAccountPlan");
   if (!signIn || !signOutButton) return;
 
+  const badge = document.getElementById("accountPlanBadge");
+  badge.hidden = true;
+  accountStatus.hidden = false;
   signIn.hidden = Boolean(user);
   signOutButton.hidden = !user;
   if (!user) {
@@ -101,11 +104,20 @@ onAuthStateChanged(auth, async (user) => {
 
   name.textContent = user.displayName || user.email || "Google account";
   avatar.textContent = (user.displayName || user.email || "G").charAt(0).toUpperCase();
+  let profileSaved = false;
   accountStatus.textContent = "Saving profile…";
   try {
     const profile = await ensureGyneeProfile(user);
+    if (auth.currentUser !== user) return;
+    profileSaved = true;
     name.textContent = profile.name || user.displayName || user.email || "Google account";
-    accountStatus.textContent = "Profile saved";
+  } catch (error) {
+    if (auth.currentUser !== user) return;
+    accountStatus.textContent = "Profile save failed";
+    console.error("Could not save Firebase user profile:", error);
+  }
+  if (profileSaved) accountStatus.textContent = "Loading plan…";
+  try {
     const response = await fetch(`${API_BASE}/api/account/session`, {
       method: "POST",
       headers: { Authorization: `Bearer ${await user.getIdToken()}` }
@@ -114,9 +126,16 @@ onAuthStateChanged(auth, async (user) => {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.detail || "Could not sync Gynee account activity.");
     }
+    const { plan } = await response.json();
+    if (auth.currentUser !== user) return;
+    if (!plan) throw new Error("Missing account plan");
+    badge.textContent = plan;
+    badge.hidden = false;
+    accountStatus.hidden = profileSaved;
   } catch (error) {
-    accountStatus.textContent = "Profile save failed";
-    console.error("Could not save Firebase user profile:", error);
+    if (auth.currentUser !== user) return;
+    accountStatus.textContent = "Plan unavailable";
+    console.error("Could not load account plan:", error);
   }
   window.dispatchEvent(new CustomEvent("gynee-auth-state-changed", {
     detail: { signedIn: Boolean(user) }

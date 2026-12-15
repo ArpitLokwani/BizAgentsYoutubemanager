@@ -54,6 +54,7 @@ from services.scheduler_service import (
 from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
 from services.admin_service import (
+    account_plan_label,
     dashboard_data,
     admin_login_limited,
     clear_admin_login_failures,
@@ -318,7 +319,7 @@ def record_site_visit(request: VisitorEventRequest):
 
 @app.post("/api/account/session")
 def register_account_session(user: dict = Depends(require_firebase_user)):
-    return {"success": True, "uid": user["uid"]}
+    return {"success": True, "uid": user["uid"], "plan": account_plan_label(user["uid"])}
 
 
 def _admin_session_key():
