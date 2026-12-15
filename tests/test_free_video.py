@@ -35,7 +35,7 @@ class FreeVideoTests(unittest.TestCase):
 
     def test_account_identity_and_upgrade(self):
         self.assertTrue(self.api.register_account_session(self.user)["free_video_available"])
-        with patch.object(self.api, "create_short", side_effect=lambda **kw: {"video_url": "/content/video.mp4"}) as make:
+        with patch.object(self.api, "create_short", side_effect=lambda **kw: {"video_bytes": b"video"}) as make:
             self.assertTrue(self.api.create_youtube_short(self.request, self.user)["free_video_used"])
             self.admin.record_user_seen(dict(uid="one", email="new@example.org"))
             self.admin.init_database()
@@ -77,7 +77,7 @@ class FreeVideoTests(unittest.TestCase):
         with patch.object(self.scheduler, "create_short", side_effect=RuntimeError("render failed")):
             with self.assertRaises(RuntimeError):
                 self.scheduler._generate_job_video(self.job)
-        with patch.object(self.scheduler, "create_short", return_value={"video_url": "/content/a.mp4"}) as make:
+        with patch.object(self.scheduler, "create_short", return_value={"video_bytes": b"video"}) as make:
             self.scheduler._generate_job_video(self.job)
             with self.assertRaises(self.admin.SubscriptionRequired):
                 self.scheduler._generate_job_video(self.job)
@@ -94,7 +94,7 @@ class FreeVideoTests(unittest.TestCase):
             {"id": "pay_plan", "amount": 19900, "currency": "INR"}, "", "one")
         with self.admin._connect() as db:
             db.execute("UPDATE gynee_users SET plan_monthly_limit=1 WHERE uid='one'")
-        with patch.object(self.api, "create_short", return_value={"video_url": "/content/a.mp4"}):
+        with patch.object(self.api, "create_short", return_value={"video_bytes": b"video"}):
             self.assertFalse(self.api.create_youtube_short(self.request, self.user)["free_video_used"])
         with self.assertRaisesRegex(ValueError, "billing period"):
             self.admin.reserve_short_slot("one")

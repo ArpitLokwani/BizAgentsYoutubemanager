@@ -66,13 +66,10 @@ function renderPayments(payments) {
 
 function renderShorts(shorts) {
   $("shortsTable").innerHTML = shorts.length ? shorts.map((short) => {
-    const videoLink = short.video_url
-      ? `<a href="${escapeHtml(API_BASE + short.video_url)}" target="_blank" rel="noopener">Open</a>`
-      : "—";
     return `<tr><td>${escapeHtml(short.name || short.email)}<span class="muted">${escapeHtml(short.email)}</span></td>
       <td>${escapeHtml(short.topic)}</td><td>${Number(short.duration)} sec</td><td>${escapeHtml(short.visual_mode)}</td>
-      <td>${escapeHtml(formatDate(short.created_at))}</td><td>${videoLink}</td></tr>`;
-  }).join("") : '<tr><td colspan="6" class="empty-cell">No shorts have been recorded yet.</td></tr>';
+      <td>${escapeHtml(formatDate(short.created_at))}</td></tr>`;
+  }).join("") : '<tr><td colspan="5" class="empty-cell">No shorts have been recorded yet.</td></tr>';
 }
 
 function renderActivity(activity) {

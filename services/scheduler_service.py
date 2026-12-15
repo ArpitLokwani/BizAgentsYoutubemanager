@@ -3,6 +3,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
+from io import BytesIO
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -23,8 +24,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 DATA_DIR = BASE_DIR / "data"
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-CONTENT_DIR = BASE_DIR / "content"
 
 DB_FILE = DATA_DIR / "scheduler.db"
 
@@ -67,20 +66,12 @@ def _generate_job_video(job):
             voice_preset=job.get("voice_preset") or "female_soft",
         )
 
-        video_url = result.get(
-            "video_url"
-        )
-
-        if not video_url:
-
-            raise RuntimeError(
-                "Short generation completed but no video_url was returned."
-            )
-
+        if not result.get("video_bytes"):
+            raise RuntimeError("Short generation returned no video.")
         record_short_for_user(
             owner_uid, result, job["topic"], job["duration"], "scheduled", reservation
         )
-        return video_url
+        return result["video_bytes"]
     except Exception:
         release_short_slot(reservation)
         raise
@@ -417,169 +408,29 @@ def process_job(job_id: str):
         error=None,
     )
 
+    _publish_job(job)
+
+
+def _publish_job(job):
     try:
-
-        print(
-            f"[Scheduler] Generating short for: "
-            f"{job['topic']}"
-        )
-
-        video_url = _generate_job_video(job)
-
-        print(
-            f"[Scheduler] Video generated: "
-            f"{video_url}"
-        )
-
-        # ----------------------------------------------------
-        # CHECK YOUTUBE
-        # ----------------------------------------------------
-
         if not is_youtube_connected():
-
-            raise RuntimeError(
-                "YouTube is not connected. "
-                "Connect YouTube before the scheduled time."
-            )
-
-        # ----------------------------------------------------
-        # CONVERT VIDEO URL TO FILE
-        # ----------------------------------------------------
-
-        if not video_url.startswith(
-            "/content/"
-        ):
-
-            raise RuntimeError(
-                f"Invalid generated video URL: {video_url}"
-            )
-
-        relative_path = video_url.replace(
-            "/content/",
-            "",
-            1,
-        )
-
-        video_path = (
-            CONTENT_DIR / relative_path
-        )
-
-        # ----------------------------------------------------
-        # SECURITY CHECK
-        # ----------------------------------------------------
-
-        try:
-
-            video_path.resolve().relative_to(
-                CONTENT_DIR.resolve()
-            )
-
-        except ValueError:
-
-            raise RuntimeError(
-                "Generated video path is outside content directory."
-            )
-
-        # ----------------------------------------------------
-        # CHECK VIDEO
-        # ----------------------------------------------------
-
-        if not video_path.exists():
-
-            raise RuntimeError(
-                f"Generated video file does not exist: "
-                f"{video_path}"
-            )
-
-        # ----------------------------------------------------
-        # PUBLISHING
-        # ----------------------------------------------------
-
-        update_job(
-            job_id,
-            status="PUBLISHING",
-            video_url=video_url,
-        )
-
-        print(
-            "[Scheduler] Uploading to YouTube..."
-        )
-
+            raise RuntimeError("YouTube is not connected.")
+        video = _generate_job_video(job)
+        update_job(job["id"], status="PUBLISHING", video_url=None)
         title = job["topic"].strip()
-
-        if not title.lower().endswith(
-            "#shorts"
-        ):
-
-            title = f"{title} #Shorts"
-
-        description = (
-            f"{job['topic']}\n\n"
-            ""
-        )
-
-        # ----------------------------------------------------
-        # ALWAYS PUBLIC
-        # ----------------------------------------------------
-
-        upload_result = upload_video(
-            video_path=str(
-                video_path
-            ),
-            title=title,
-            description=description,
-            privacy_status="public",
-            tags=[
-                "Shorts",
-                "YouTube Shorts",
-                "BizAgents",
-            ],
-        )
-
-        youtube_video_id = upload_result.get(
-            "video_id"
-        )
-
-        youtube_url = upload_result.get(
-            "youtube_url"
-        )
-
-        # ----------------------------------------------------
-        # SUCCESS
-        # ----------------------------------------------------
-
-        _mark_job_published(
-            job,
-            video_url,
-            youtube_video_id,
-            youtube_url,
-        )
-
-        print("================================================")
-        print(
-            f"[Scheduler] Job {job_id} published successfully."
-        )
-        print(
-            f"[Scheduler] YouTube URL: {youtube_url}"
-        )
-        print("================================================")
-
-    except Exception as e:
-
-        error_message = (
-            f"{type(e).__name__}: {str(e)}"
-        )
-
-        print("================================================")
-        print(
-            f"[Scheduler] Job {job_id} FAILED"
-        )
-        print(
-            f"[Scheduler] Error: {error_message}"
-        )
-        print("================================================")
-
-        _mark_job_failed(job, error_message)
+        if not title.lower().endswith("#shorts"):
+            title += " #Shorts"
+        with BytesIO(video) as stream:
+            upload = upload_video(
+                video_file=stream,
+                title=title,
+                description=job["topic"] + "\n\n",
+                privacy_status="public",
+                tags=["Shorts", "YouTube Shorts", "BizAgents"],
+            )
+        _mark_job_published(job, upload.get("video_id"), upload.get("youtube_url") or upload.get("url"))
+    except Exception as exc:
+        _mark_job_failed(job, f"{type(exc).__name__}: {exc}")
 
 
 # ============================================================
@@ -642,12 +493,11 @@ def _next_recurrence_utc(job: dict) -> str:
 
 def _mark_job_published(
     job: dict,
-    video_url: str,
     youtube_video_id: str | None,
     youtube_url: str | None,
 ):
     fields = {
-        "video_url": video_url,
+        "video_url": None,
         "youtube_video_id": youtube_video_id,
         "youtube_url": youtube_url,
         "error": None,
@@ -824,167 +674,7 @@ def process_claimed_job(job_id: str):
     if not job:
         return
 
-    # --------------------------------------------------------
-    # The scheduler already claimed the job by setting
-    # status = GENERATING.
-    #
-    # process_job() normally accepts SCHEDULED/FAILED, so
-    # directly execute the generation/publishing logic here.
-    # --------------------------------------------------------
-
-    try:
-
-        print("================================================")
-        print(
-            f"[Scheduler] Processing claimed job: {job_id}"
-        )
-        print("================================================")
-
-        # ----------------------------------------------------
-        # GENERATE
-        # ----------------------------------------------------
-
-        print(
-            f"[Scheduler] Generating: {job['topic']}"
-        )
-
-        video_url = _generate_job_video(job)
-
-        # ----------------------------------------------------
-        # YOUTUBE CONNECTION
-        # ----------------------------------------------------
-
-        if not is_youtube_connected():
-
-            raise RuntimeError(
-                "YouTube is not connected."
-            )
-
-        # ----------------------------------------------------
-        # VIDEO PATH
-        # ----------------------------------------------------
-
-        if not video_url.startswith(
-            "/content/"
-        ):
-
-            raise RuntimeError(
-                f"Invalid video URL: {video_url}"
-            )
-
-        relative_path = video_url.replace(
-            "/content/",
-            "",
-            1,
-        )
-
-        video_path = (
-            CONTENT_DIR / relative_path
-        )
-
-        try:
-
-            video_path.resolve().relative_to(
-                CONTENT_DIR.resolve()
-            )
-
-        except ValueError:
-
-            raise RuntimeError(
-                "Invalid video path."
-            )
-
-        if not video_path.exists():
-
-            raise RuntimeError(
-                f"Video file not found: {video_path}"
-            )
-
-        # ----------------------------------------------------
-        # PUBLISH
-        # ----------------------------------------------------
-
-        update_job(
-            job_id,
-            status="PUBLISHING",
-            video_url=video_url,
-        )
-
-        print(
-            "[Scheduler] Publishing publicly to YouTube..."
-        )
-
-        title = job["topic"].strip()
-
-        if not title.lower().endswith(
-            "#shorts"
-        ):
-
-            title = f"{title} #Shorts"
-
-        description = (
-            f"{job['topic']}\n\n"
-            ""
-        )
-
-        upload_result = upload_video(
-            video_path=str(
-                video_path
-            ),
-            title=title,
-            description=description,
-            privacy_status="public",
-            tags=[
-                "Shorts",
-                "YouTube Shorts",
-                "BizAgents",
-            ],
-        )
-
-        youtube_video_id = upload_result.get(
-            "video_id"
-        )
-
-        youtube_url = upload_result.get(
-            "youtube_url"
-        )
-
-        # ----------------------------------------------------
-        # SUCCESS
-        # ----------------------------------------------------
-
-        _mark_job_published(
-            job,
-            video_url,
-            youtube_video_id,
-            youtube_url,
-        )
-
-        print("================================================")
-        print(
-            f"[Scheduler] SUCCESS: {job_id}"
-        )
-        print(
-            f"[Scheduler] Published: {youtube_url}"
-        )
-        print("================================================")
-
-    except Exception as e:
-
-        error_message = (
-            f"{type(e).__name__}: {str(e)}"
-        )
-
-        print("================================================")
-        print(
-            f"[Scheduler] FAILED: {job_id}"
-        )
-        print(
-            f"[Scheduler] Error: {error_message}"
-        )
-        print("================================================")
-
-        _mark_job_failed(job, error_message)
+    _publish_job(job)
 
 
 # ============================================================

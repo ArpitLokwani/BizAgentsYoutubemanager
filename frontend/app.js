@@ -51,11 +51,19 @@ async function apiRequest(url, options = {}) {
     const response = await fetch(`${API_BASE}${url}`, {
         ...requestOptions,
         headers: {
-            ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...(options.body && !(options.body instanceof FormData) ? { "Content-Type": "application/json" } : {}),
+            ...(url === "/api/create-short" ? { Accept: "multipart/form-data" } : {}),
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
             ...options.headers
         }
     });
+
+    if (response.ok && response.headers.get("Content-Type")?.startsWith("multipart/form-data")) {
+        const parts = await response.formData();
+        const video = parts.get("video");
+        if (!(video instanceof Blob) || !video.size) throw new Error("The video download was incomplete.");
+        return { ...JSON.parse(parts.get("metadata")), video };
+    }
 
     let data = {};
 
@@ -269,6 +277,9 @@ async function connectYouTube() {
         if (!window.gyneeAuth?.currentUser) {
             throw new Error("Sign in to Gynee with Google before connecting YouTube.");
         }
+        if (currentShort?.video && !window.confirm(
+            "Connecting YouTube will leave Studio and clear your video. Download it first, or continue to connect."
+        )) return;
         const data = await apiRequest("/api/youtube/connect", {
             forceAuthRefresh: true
         });
@@ -1013,11 +1024,7 @@ if ($("viralShortForm")) {
             $("viralProgressFill").style.width = "100%";
             $("viralProgressPercent").textContent = "100%";
             $("viralProgressMessage").textContent = "Video created successfully.";
-            $("viralVideoPreview").src = apiUrl(result.video_url);
-            $("viralVideoPreview").load();
-            $("viralDownloadVideo").href = result.job_id
-                ? apiUrl(`/api/download/${encodeURIComponent(result.job_id)}`)
-                : apiUrl(result.video_url);
+            setVideoPreview(result, "viralVideoPreview", "viralDownloadVideo");
             $("viralScriptPreview").textContent = result.script || $("viralPreparedScript").value;
             setTimeout(() => {
                 $("viralProgressCard").classList.add("hidden");
@@ -1042,22 +1049,26 @@ if ($("viralShortForm")) {
 // GENERATED VIDEO PREVIEW AND METADATA
 // ============================================================
 
+function clearVideoPreview(previewId, downloadId) {
+    const player = $(previewId);
+    if (player.src.startsWith("blob:")) URL.revokeObjectURL(player.src);
+    player.removeAttribute("src");
+    player.load();
+    $(downloadId).removeAttribute("href");
+}
+
+function setVideoPreview(result, previewId, downloadId) {
+    clearVideoPreview(previewId, downloadId);
+    const url = result.video ? URL.createObjectURL(result.video) : apiUrl(result.video_url);
+    $(previewId).src = url;
+    $(downloadId).href = result.video ? url : apiUrl(`/api/download/${encodeURIComponent(result.job_id)}`);
+    $(downloadId).download = `gynee-${result.job_id}.mp4`;
+}
+
 function showGeneratedVideo(result) {
-    if (!result.video_url) {
-        showToast("Video URL was not returned.", "error");
-        return;
-    }
-
+    if (result !== currentShort) return;
     $("resultCard").classList.remove("hidden");
-
-    const videoUrl = apiUrl(result.video_url);
-
-    $("videoPreview").src = videoUrl;
-    $("videoPreview").load();
-
-    $("downloadVideo").href = result.job_id
-        ? apiUrl(`/api/download/${encodeURIComponent(result.job_id)}`)
-        : videoUrl;
+    setVideoPreview(result, "videoPreview", "downloadVideo");
 
     $("scriptPreview").textContent =
         result.script || "No script preview available.";
@@ -1188,7 +1199,7 @@ if ($("publishYoutubeButton")) {
 
 
 async function publishToYouTube() {
-    if (!currentShort?.video_url) {
+    if (!currentShort?.video && !currentShort?.video_url) {
         showToast("Generate a video first.", "error");
         return;
     }
@@ -1205,19 +1216,25 @@ async function publishToYouTube() {
     setButtonLoading(button, true, "Publishing...");
 
     try {
-        const result = await apiRequest("/api/youtube/upload", {
-            method: "POST",
-            body: JSON.stringify({
-                video_url: currentShort.video_url,
-                title,
-                description: $("youtubeDescription").value,
-                privacy_status: $("youtubePrivacy").value,
-                tags: $("youtubeTags").value
-                    .split(",")
-                    .map(tag => tag.trim())
-                    .filter(Boolean)
-            })
-        });
+        const metadata = {
+            title,
+            description: $("youtubeDescription").value,
+            privacy_status: $("youtubePrivacy").value,
+            tags: $("youtubeTags").value.split(",").map(tag => tag.trim()).filter(Boolean)
+        };
+        let body;
+        if (currentShort.video) {
+            body = new FormData();
+            body.append("video", currentShort.video, "short.mp4");
+            body.append("title", metadata.title);
+            body.append("description", metadata.description);
+            body.append("privacy_status", metadata.privacy_status);
+            metadata.tags.forEach(tag => body.append("tags", tag));
+        } else {
+            // Allow Studio to work with the previous API during rollout.
+            body = JSON.stringify({ ...metadata, video_url: currentShort.video_url });
+        }
+        const result = await apiRequest("/api/youtube/upload", { method: "POST", body });
 
         $("publishResult").classList.remove("hidden");
 
@@ -1751,6 +1768,11 @@ window.addEventListener("gynee-auth-state-changed", event => {
     if (event.detail?.signedIn) {
         loadChannels();
     } else {
+        currentShort = null;
+        clearVideoPreview("videoPreview", "downloadVideo");
+        clearVideoPreview("viralVideoPreview", "viralDownloadVideo");
+        $("resultCard").classList.add("hidden");
+        $("viralResultCard").classList.add("hidden");
         channels = [];
         currentChannel = null;
         renderChannels([]);

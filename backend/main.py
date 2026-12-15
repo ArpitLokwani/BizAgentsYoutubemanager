@@ -1,7 +1,6 @@
 
 import os
 import json
-import re
 import secrets
 import base64
 import hashlib
@@ -16,10 +15,10 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, Request, Form, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -84,11 +83,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
 FRONTEND_DIR = BASE_DIR / "frontend"
-CONTENT_DIR = BASE_DIR / "content"
-OUTPUT_DIR = CONTENT_DIR / "output"
 TEMP_DIR = BASE_DIR / "temp"
 
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 ALLOWED_DURATIONS = {10, 15, 25}
@@ -237,15 +233,6 @@ class PrepareShortRequest(BaseModel):
 
 class VideoReferenceRequest(BaseModel):
     video_url: str
-
-
-class YouTubeUploadRequest(BaseModel):
-
-    video_url: str
-    title: str
-    description: str = ""
-    privacy_status: str = "public"
-    tags: list[str] = Field(default_factory=list)
 
 
 class ActiveYouTubeChannelRequest(BaseModel):
@@ -600,7 +587,35 @@ def prepare_short(request: PrepareShortRequest, user: dict = Depends(require_fir
         print("Short preparation failed:", repr(exc))
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
-@app.post("/api/create-short")
+@app.post("/api/create-short", response_class=StreamingResponse)
+def deliver_short(request: CreateShortRequest, http_request: Request, user: dict = Depends(require_firebase_user)):
+    # Reject outdated clients before reserving quota or starting a paid render.
+    if "multipart/form-data" not in http_request.headers.get("accept", ""):
+        raise HTTPException(status_code=406, detail="Refresh Studio to enable direct video downloads.")
+    result = create_youtube_short(request, user)
+    video = result.pop("video_bytes")
+    boundary = secrets.token_hex(24)
+    metadata = json.dumps(result, ensure_ascii=False).encode()
+    prefix = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n'.encode()
+        + metadata
+        + f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="short.mp4"\r\n'
+          'Content-Type: video/mp4\r\n\r\n'.encode()
+    )
+    suffix = f"\r\n--{boundary}--\r\n".encode()
+
+    def parts():
+        yield prefix
+        for offset in range(0, len(video), 256 * 1024):
+            yield video[offset:offset + 256 * 1024]
+        yield suffix
+
+    return StreamingResponse(
+        parts(), media_type=f"multipart/form-data; boundary={boundary}",
+        headers={"Cache-Control": "private, no-store", "Content-Length": str(len(prefix) + len(video) + len(suffix))},
+    )
+
+
 def create_youtube_short(request: CreateShortRequest, user: dict = Depends(require_firebase_user)):
 
     validate_duration(request.duration)
@@ -627,7 +642,7 @@ def create_youtube_short(request: CreateShortRequest, user: dict = Depends(requi
             visual_mode=request.visual_mode,
         )
 
-        if not isinstance(result, dict) or not result.get("video_url"):
+        if not isinstance(result, dict) or not result.get("video_bytes"):
 
             raise ValueError(
                 "Video generation returned an invalid response."
@@ -1040,128 +1055,27 @@ def youtube_disconnect(user: dict = Depends(require_firebase_user)):
 
 @app.post("/api/youtube/upload")
 def youtube_upload(
-    request: YouTubeUploadRequest,
+    video: UploadFile,
+    title: str = Form(...),
+    description: str = Form(""),
+    privacy_status: str = Form("public"),
+    tags: list[str] = Form(default=[]),
     user: dict = Depends(require_firebase_user),
 ):
-
-    print("================================================")
-    print("YOUTUBE UPLOAD")
-    print("================================================")
-
     if get_youtube_owner() != user["uid"] or not is_youtube_connected():
-
-        raise HTTPException(
-            status_code=401,
-            detail="YouTube is not connected.",
-        )
-
-    video_url = request.video_url
-
-    if not video_url.startswith("/content/"):
-
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid video URL.",
-        )
-
-    relative_path = video_url.replace(
-        "/content/",
-        "",
-        1,
+        raise HTTPException(status_code=401, detail="YouTube is not connected.")
+    if privacy_status not in {"private", "unlisted", "public"}:
+        raise HTTPException(status_code=400, detail="Invalid privacy status.")
+    if video.content_type != "video/mp4" or video.file.read(12)[4:8] != b"ftyp":
+        raise HTTPException(status_code=400, detail="Only MP4 videos are supported.")
+    video.file.seek(0)
+    # FastAPI closes the multipart upload, including its temporary spool, on request exit.
+    result = upload_video(
+        video_file=video.file, title=title, description=description,
+        privacy_status=privacy_status, tags=tags,
     )
-
-    video_path = CONTENT_DIR / relative_path
-
-    try:
-
-        video_path.resolve().relative_to(
-            CONTENT_DIR.resolve()
-        )
-
-    except ValueError:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid video path.",
-        )
-
-    if not video_path.exists():
-
-        raise HTTPException(
-            status_code=404,
-            detail="Video file not found.",
-        )
-
-    if video_path.suffix.lower() != ".mp4":
-
-        raise HTTPException(
-            status_code=400,
-            detail="Only MP4 videos are supported.",
-        )
-
-    allowed_privacy = {
-        "private",
-        "unlisted",
-        "public",
-    }
-
-    if request.privacy_status not in allowed_privacy:
-
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid privacy status.",
-        )
-
-    try:
-
-        result = upload_video(
-            video_path=str(video_path),
-            title=request.title,
-            description=request.description,
-            privacy_status=request.privacy_status,
-            tags=request.tags,
-        )
-
-        track_activity(user, "youtube_video_uploaded", request.title)
-
-        return {
-            "success": True,
-            **result,
-        }
-
-    except Exception as e:
-
-        print("================================================")
-        print("YOUTUBE UPLOAD FAILED")
-        print("================================================")
-
-        print(f"Exception type: {type(e).__name__}")
-        print(f"Exception     : {repr(e)}")
-
-        print("================================================")
-
-        raise HTTPException(
-            status_code=500,
-            detail=str(e),
-        )
-
-
-@app.get("/api/download/{job_id}")
-def download_generated_video(job_id: str):
-
-    if not re.fullmatch(r"[0-9a-f]{8}", job_id):
-        raise HTTPException(status_code=404, detail="Video not found.")
-
-    video_path = OUTPUT_DIR / f"{job_id}.mp4"
-
-    if not video_path.is_file():
-        raise HTTPException(status_code=404, detail="Video not found.")
-
-    return FileResponse(
-        path=video_path,
-        media_type="video/mp4",
-        filename=f"{job_id}.mp4",
-    )
+    track_activity(user, "youtube_video_uploaded", title)
+    return {"success": True, **result, "youtube_url": result.get("youtube_url") or result.get("url")}
 
 
 # ============================================================
@@ -1315,9 +1229,7 @@ def list_automations(user: dict = Depends(require_firebase_user)):
         automations = get_jobs()
 
         for job in automations:
-            job["last_video_url"] = (
-                job.get("youtube_url") or job.get("video_url")
-            )
+            job["last_video_url"] = job.get("youtube_url")
 
         return {
             "success": True,
@@ -1512,18 +1424,6 @@ def remove_automation(automation_id: str, user: dict = Depends(require_firebase_
             detail=str(e),
         )
 
-
-# ============================================================
-# CONTENT FILES
-# ============================================================
-
-app.mount(
-    "/content",
-    StaticFiles(
-        directory=str(CONTENT_DIR)
-    ),
-    name="content",
-)
 
 # ============================================================
 # FRONTEND

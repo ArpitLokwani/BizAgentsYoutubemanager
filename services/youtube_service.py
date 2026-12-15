@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
+from googleapiclient.http import MediaIoBaseUpload
 
 
 # ============================================================
@@ -419,7 +419,7 @@ def set_youtube_owner(user_id: str):
 # ============================================================
 
 def upload_video(
-    video_path: str,
+    video_file,
     title: str,
     description: str = "",
     privacy_status: str = "private",
@@ -463,8 +463,8 @@ def upload_video(
         },
     }
 
-    media = MediaFileUpload(
-        video_path,
+    media = MediaIoBaseUpload(
+        video_file,
         mimetype="video/mp4",
         chunksize=8 * 1024 * 1024,
         resumable=True,

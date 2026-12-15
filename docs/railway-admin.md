@@ -26,3 +26,17 @@ Keep this database on the same persistent volume to retain usage across deploys.
 
 Run the storage and quota tests from the repository root with
 `python -m unittest discover -s tests` after installing requirements.txt.
+
+## Generated media
+
+Deploy the Studio frontend before the Railway backend. Refresh any open tabs.
+Studio requests a multipart response from /api/create-short and receives JSON
+metadata and the MP4 together. An outdated client receives HTTP 406 before
+generation or quota use. The old public media and download routes are removed.
+
+Each render uses its own temporary directory outside the data volume. The
+backend removes it when rendering finishes or raises an error. Studio holds the
+result in the current tab. Download before refreshing, leaving the page or
+replacing the preview. To publish, Studio sends the video back as a multipart
+upload. Scheduled jobs pass the MP4 directly to the YouTube client. The admin
+dashboard retains creation history and usage counts without replay links.

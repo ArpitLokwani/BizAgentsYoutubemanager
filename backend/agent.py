@@ -3,6 +3,7 @@ import json
 import os
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -22,13 +23,7 @@ from services.gemini_video_service import generate_scene_video_clip
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-AUDIO_DIR = BASE_DIR / "content" / "audio"
 MUSIC_DIR = BASE_DIR / "content" / "music"
-IMAGE_DIR = BASE_DIR / "content" / "images"
-OUTPUT_DIR = BASE_DIR / "content" / "output"
-
-for folder in [AUDIO_DIR, MUSIC_DIR, IMAGE_DIR, OUTPUT_DIR]:
-    folder.mkdir(parents=True, exist_ok=True)
 
 load_dotenv(BASE_DIR / ".env")
 
@@ -256,7 +251,14 @@ Return JSON only.
 # CREATE YOUTUBE SHORT
 # =====================================================
 
-def create_short(
+def create_short(*args, **kwargs):
+    """Keep only the encoded MP4 in memory until delivery or publication."""
+    with TemporaryDirectory(prefix="gynee-render-") as folder:
+        return _render_short(Path(folder), *args, **kwargs)
+
+
+def _render_short(
+    work_dir: Path,
     topic: str,
     language: str = "Hindi",
     duration: int = 15,
@@ -290,9 +292,9 @@ def create_short(
     job_id = uuid.uuid4().hex[:8]
 
     # Define every output path before using it
-    voice_path = AUDIO_DIR / f"{job_id}.mp3"
-    mixed_audio_path = AUDIO_DIR / f"{job_id}_mixed.mp3"
-    video_path = OUTPUT_DIR / f"{job_id}.mp4"
+    voice_path = work_dir / f"{job_id}.mp3"
+    mixed_audio_path = work_dir / f"{job_id}_mixed.mp3"
+    video_path = work_dir / f"{job_id}.mp4"
 
     print("\n================================")
     print("BIZAGENTS YOUTUBE AGENT")
@@ -416,8 +418,8 @@ def create_short(
 
     if visual_mode == "gemini_video":
         print("\n[6/7] Generating Gemini video clips...")
-        for scene in scenes:
-            clip_path = OUTPUT_DIR / f"{job_id}_scene_{scene['scene_number']}.mp4"
+        for index, scene in enumerate(scenes, 1):
+            clip_path = work_dir / f"{job_id}_scene_{index}.mp4"
             generate_scene_video_clip(
                 scene_prompt=scene["visual_prompt"],
                 output_path=str(clip_path),
@@ -426,8 +428,8 @@ def create_short(
             video_durations.append(5)
     else:
         print("\n[6/7] Generating scene images...")
-        for scene in scenes:
-            image_path = IMAGE_DIR / f"{job_id}_scene_{scene['scene_number']}.png"
+        for index, scene in enumerate(scenes, 1):
+            image_path = work_dir / f"{job_id}_scene_{index}.png"
             generate_scene_image(
                 scene_prompt=scene["visual_prompt"],
                 output_path=str(image_path),
@@ -456,9 +458,6 @@ def create_short(
             f"Video generation failed. File not found: {video_path}"
         )
 
-    for clip_path in video_paths:
-        Path(clip_path).unlink(missing_ok=True)
-
     print("\n================================")
     print("SHORT CREATED SUCCESSFULLY")
     print("================================")
@@ -473,16 +472,7 @@ def create_short(
         "script": script,
         "scenes": scenes,
 
-        "video_url": f"/content/output/{job_id}.mp4",
-        "video_path": str(video_path),
-
-        "audio_url": f"/content/audio/{job_id}.mp3",
-
-        "mixed_audio_url": (
-            f"/content/audio/{job_id}_mixed.mp3"
-            if final_audio_path == mixed_audio_path
-            else f"/content/audio/{job_id}.mp3"
-        ),
+        "video_bytes": video_path.read_bytes(),
 
         "title": metadata["title"],
         "description": metadata["description"],
