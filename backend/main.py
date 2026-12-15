@@ -52,7 +52,9 @@ from services.scheduler_service import (
 )
 from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
+from services.feedback_service import FeedbackUnavailable, send_feedback
 from services.admin_service import (
+    allow_feedback_attempt,
     account_plan_label,
     check_short_slot,
     free_video_available,
@@ -243,6 +245,12 @@ class CreatePaymentLinkRequest(BaseModel):
     plan_id: str
 
 
+class FeedbackRequest(BaseModel):
+    improvements: str = Field(default="", max_length=1000)
+    likes: str = Field(default="", max_length=1000)
+    comments: str = Field(default="", max_length=1000)
+
+
 class VisitorEventRequest(BaseModel):
     visitor_id: UUID
     page: str = Field(default="/", max_length=200)
@@ -308,6 +316,19 @@ def record_site_visit(request: VisitorEventRequest):
     except Exception as exc:
         print("Visitor analytics write failed:", repr(exc))
     return None
+
+
+@app.post("/api/feedback")
+def submit_feedback(request: FeedbackRequest, user: dict = Depends(require_firebase_user)):
+    if not any(text.strip() for text in (request.improvements, request.likes, request.comments)):
+        raise HTTPException(status_code=400, detail="Please answer at least one question.")
+    if not allow_feedback_attempt(user["uid"]):
+        raise HTTPException(status_code=429, detail="Please wait a minute before submitting more feedback.")
+    try:
+        send_feedback(user, request.improvements, request.likes, request.comments)
+    except FeedbackUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"success": True}
 
 
 @app.post("/api/account/session")

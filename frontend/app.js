@@ -187,6 +187,11 @@ const pageInfo = {
         subtitle: "Manage your connected YouTube accounts and channels."
     },
 
+    feedback: {
+        title: "Submit Feedback",
+        subtitle: "Help us improve Gynee Studio."
+    },
+
     pricing: {
         title: "Pricing",
         subtitle: "Compare monthly plans and choose how many Shorts you want to create."
@@ -283,6 +288,76 @@ document.querySelectorAll("[data-go]").forEach(button => {
     button.addEventListener("click", () => {
         navigateTo(button.dataset.go);
     });
+});
+
+
+// ============================================================
+// FEEDBACK
+// ============================================================
+
+const feedbackForm = $("feedbackForm");
+const feedbackStatus = $("feedbackStatus");
+const feedbackEmail = $("feedbackEmail");
+
+function clearFeedbackStatus() {
+    feedbackStatus.textContent = "";
+    feedbackStatus.classList.remove("error");
+    feedbackEmail.hidden = true;
+    feedbackEmail.removeAttribute("href");
+}
+
+feedbackForm.addEventListener("input", clearFeedbackStatus);
+feedbackForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const button = $("sendFeedback");
+    if (button.disabled) return;
+    clearFeedbackStatus();
+
+    const answers = {};
+    const sections = [];
+    for (const field of feedbackForm.querySelectorAll("textarea")) {
+        const value = field.value.trim();
+        if (!value) continue;
+        answers[field.name] = value;
+        sections.push(field.labels[0].textContent + "\n" + value);
+    }
+
+    if (!sections.length) {
+        feedbackStatus.classList.add("error");
+        feedbackStatus.textContent = "Please answer at least one question.";
+        const first = $("feedbackImprovements");
+        first.setCustomValidity(feedbackStatus.textContent);
+        first.reportValidity();
+        first.setCustomValidity("");
+        return;
+    }
+
+    setButtonLoading(button, true, "Sending…");
+    const fields = feedbackForm.querySelectorAll("textarea");
+    fields.forEach(field => { field.readOnly = true; });
+    try {
+        if (!window.gyneeAuth?.currentUser) throw new Error("Sign in to submit feedback, or use your email app.");
+        const result = await apiRequest("/api/feedback", {
+            method: "POST",
+            body: JSON.stringify(answers)
+        });
+        if (!result.success) throw new Error("We couldn't confirm delivery. Your comments are still here.");
+        feedbackForm.reset();
+        feedbackStatus.textContent = "Thank you! Your feedback was sent to info@gyneeai.com.";
+    } catch (error) {
+        feedbackStatus.classList.add("error");
+        feedbackStatus.textContent = error.message;
+        feedbackEmail.href = "mailto:info@gyneeai.com?subject=Gynee%20Studio%20feedback&body="
+            + encodeURIComponent(sections.join("\n\n"));
+        feedbackEmail.hidden = false;
+    } finally {
+        fields.forEach(field => { field.readOnly = false; });
+        setButtonLoading(button, false);
+        if ($("page-feedback").classList.contains("active")) {
+            const message = feedbackEmail.hidden ? feedbackStatus : feedbackEmail;
+            message.scrollIntoView({ block: "nearest" });
+        }
+    }
 });
 
 

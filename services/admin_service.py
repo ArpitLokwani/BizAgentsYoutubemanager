@@ -48,6 +48,10 @@ def init_database():
                 plan_expires_at TEXT,
                 plan_monthly_limit INTEGER NOT NULL DEFAULT 0
             );
+            CREATE TABLE IF NOT EXISTS feedback_attempts (
+                uid TEXT PRIMARY KEY,
+                attempted_at INTEGER NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS gynee_visitors (
                 visitor_id TEXT PRIMARY KEY,
                 first_seen TEXT NOT NULL,
@@ -150,6 +154,16 @@ def record_user_seen(user):
                 name = excluded.name,
                 last_seen = excluded.last_seen
         """, (user["uid"], user.get("email", ""), user.get("name", ""), now, now))
+
+
+def allow_feedback_attempt(uid):
+    # One timestamp per account. Never store feedback text in the admin database.
+    with _connect() as db:
+        return db.execute("""
+            INSERT INTO feedback_attempts(uid, attempted_at) VALUES (?, ?)
+            ON CONFLICT(uid) DO UPDATE SET attempted_at = excluded.attempted_at
+            WHERE feedback_attempts.attempted_at <= excluded.attempted_at - 60
+        """, (uid, int(time.time()))).rowcount == 1
 
 
 def record_page_view(visitor_id, page):
