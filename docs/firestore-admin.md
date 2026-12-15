@@ -7,39 +7,26 @@ There is no automatic purge of historical admin records. Login throttling and
 temporary quota reservations have separate lifecycles. Scheduled jobs and YouTube
 OAuth files still use the existing local storage.
 
-## Production cutover
+## Start with an empty admin database
 
-1. Before replacing the running Railway container, pause new writes and drain
-   active jobs. Use SQLite's backup API on the running instance to copy
-   GYNEE_ADMIN_DB_PATH (default /app/data/gynee_admin.db) to a private backup.
-   Download it to secure storage outside the repository. Retain the backup.
-   If the old container has already been replaced, look for a previous backup.
-2. Review the project's Firestore rules. No client, including a signed-in user,
+The backend creates documents on first use. No import or manual collection setup
+is needed. Existing Firebase sign-ins and editable profiles remain available.
+Users start on Free when they first sign in. Previous SQLite subscriptions,
+disabled flags, payments and analytics do not carry over. Startup never clears
+Firestore records.
+
+1. Review the project's Firestore rules. No client, including a signed-in user,
    should have read or write access to `/gyneeAdmin/{path=**}`. Check overlapping
    wildcard grants because a deny rule cannot override an allow. Preserve the
    existing rules for other apps sharing this project.
-3. Grant the backend service account Cloud Datastore User access to the database.
+2. Grant the backend service account Cloud Datastore User access to the database.
    Set FIREBASE_PROJECT_ID to brandlinker-8fadd. Configure Application Default
    Credentials or store the full service account JSON as the Railway secret
    FIREBASE_SERVICE_ACCOUNT_JSON. Keep secrets out of Git and frontend files.
    Never set FIRESTORE_EMULATOR_HOST on Railway.
-4. Install requirements.txt. On a trusted machine, export the project ID and
-   credentials in the shell. Run these commands from the project root using
-   the same frozen backup. The first command only reports local row counts.
-
-   ```sh
-   python -m services.migrate_admin /secure/gynee_admin.db
-   python -m services.migrate_admin /secure/gynee_admin.db --apply
-   ```
-
-   The importer creates missing documents only. Review conflicts manually before
-   switching traffic. Repeating the same import is safe. Numeric history IDs
-   belong to one SQLite database, so reconcile separate backups before import.
-   Temporary reservations and login failures are excluded.
-5. Compare counts, paid plans, disabled accounts and usage with the backup.
-   Deploy the backend, verify sign-in and the admin dashboard, then resume
-   writes. Railway startup checks Firestore access. There is no SQLite fallback.
-   Enable managed Firestore backups for recovery from accidental changes.
+3. Deploy the backend on Railway. Startup checks Firestore access and fails if
+   credentials are missing or invalid. Verify the first sign-in creates one
+   Free account and check that it remains visible after restarting the backend.
 
 ## Local integration tests
 

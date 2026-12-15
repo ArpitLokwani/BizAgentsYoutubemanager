@@ -1,15 +1,11 @@
 """Integration tests require a local Firestore emulator. See docs/firestore-admin.md."""
 
 import os
-import sqlite3
-import tempfile
 import unittest
 import uuid
-from pathlib import Path
 from unittest.mock import patch
 
 from services import admin_service as admin
-from services.migrate_admin import migrate
 
 
 @unittest.skipUnless(os.getenv("FIRESTORE_EMULATOR_HOST", "").startswith("127.0.0.1:"),
@@ -53,20 +49,14 @@ class AdminStorageTests(unittest.TestCase):
         self.assertEqual(len(report["payments"]), 1)
         self.assertEqual(len(report["activity"]), 2)
 
-    def test_import_is_create_only(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "backup.db"
-            with sqlite3.connect(path) as db:
-                db.executescript("""
-                    CREATE TABLE gynee_users(uid TEXT, plan_name TEXT, plan_started_at TEXT, plan_expires_at TEXT);
-                    INSERT INTO gynee_users VALUES('u','basic','2020','2099');
-                    CREATE TABLE gynee_shorts(id INTEGER, uid TEXT, created_at TEXT);
-                    INSERT INTO gynee_shorts VALUES(1,'u','2025');
-                """)
-            self.assertEqual(migrate(path)["users"], 1)
-            self.assertEqual(migrate(path, True)["created"], 2)
-            self.assertEqual(migrate(path, True)["unchanged"], 2)
-            self.assertEqual(admin._user("u").get().to_dict()["plan_shorts_used"], 1)
-            admin.set_user_disabled("u", True)
-            self.assertEqual(migrate(path, True)["conflicts"], 1)
-            self.assertTrue(admin.user_is_disabled("u"))
+    def test_empty_start_and_repeat_startup(self):
+        admin.verify_admin_storage()
+        self.assertEqual(admin.dashboard_data()["stats"], dict(visitors=0, page_views=0, users=0, shorts=0))
+        user = dict(uid="returning", email="returning@example.org")
+        admin.record_user_seen(user)
+        self.assertEqual(admin.account_plan_label(user["uid"]), "Free")
+        admin.set_user_disabled(user["uid"], True)
+        admin._client.cache_clear()
+        admin.verify_admin_storage()
+        self.assertTrue(admin.user_is_disabled(user["uid"]))
+        self.assertEqual(admin.dashboard_data()["stats"]["users"], 1)
