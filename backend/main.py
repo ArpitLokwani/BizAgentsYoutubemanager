@@ -55,6 +55,7 @@ from services.ffmpeg_utils import get_ffmpeg_executable
 from services.razorpay_service import create_razorpay_payment_link
 from services.admin_service import (
     account_plan_label,
+    verify_admin_storage,
     dashboard_data,
     admin_login_limited,
     clear_admin_login_failures,
@@ -121,18 +122,21 @@ def require_firebase_user(
         if not uid:
             raise ValueError("Firebase token did not contain a user ID.")
         decoded["uid"] = uid
-        if user_is_disabled(uid):
-            raise HTTPException(status_code=403, detail="This Gynee account is disabled. Contact support.")
-        try:
-            record_user_seen(decoded)
-        except Exception as analytics_error:
-            print("Account activity write failed:", repr(analytics_error))
-        return decoded
     except HTTPException:
         raise
     except Exception as exc:
         print("Firebase ID token verification failed:", repr(exc))
         raise HTTPException(status_code=401, detail="Your sign-in expired. Please sign in again.") from exc
+
+    try:
+        if user_is_disabled(uid):
+            raise HTTPException(status_code=403, detail="This Gynee account is disabled. Contact support.")
+        record_user_seen(decoded)
+        return decoded
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Account storage is temporarily unavailable.") from exc
 
 
 # ============================================================
@@ -160,6 +164,9 @@ async def lifespan(app: FastAPI):
     print("================================================")
     print("BIZAGENTS YOUTUBE CREATOR STARTING")
     print("================================================")
+
+    if os.getenv("RAILWAY_PROJECT_ID"):
+        verify_admin_storage()
 
     try:
 

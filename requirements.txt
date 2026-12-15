@@ -25,3 +25,4 @@ google-auth-oauthlib
 google-auth-httplib2
 youtube-transcript-api
 cryptography==45.0.1
+google-cloud-firestore==2.34.3
